@@ -1,4 +1,4 @@
-# 96 API — Product Map (18 projects)
+# 96 API — Product Map (17 projects)
 
 One login per ecosystem. Security products share the one 96 login.
 Education products share the one parent 96 login; children never log
@@ -32,12 +32,11 @@ phone test and free review (DeepSeek/ChatGPT/GPU only, no paid audit) gate every
 | Urdu Voice 96 | Fresh approval for enrol, revoke, delete voice, export | Gate built and tested; voice audio never uploaded |
 | Clone Voice 96 | Fresh approval for enrol, revoke, delete voice, export | Gate built and tested; own adult voice only, consent first |
 
-## Expansion (5)
+## Expansion (4)
 
 | Product | API use | Status |
 |---|---|---|
 | Floating Meter96 | No account needed for the meter; optional device registration only if sync is ever added | Proposed; no login added |
-| Dropoo | Same 96 login for seller/buyer important actions; delivery details stay minimum and short-lived | Proposed; not live |
 | OTT 96 | Same 96 login; fresh approval for publish and payout changes | Proposed |
 | CrossPost96 | Protected work assignment for publish/schedule; fresh approval for channel connect/disconnect | Work-assignment coder-tested; Meta connect fail-closed until secure secret entry |
 | Aman Majlis | Same 96 login; fresh approval for moderation and account actions, in the customer's own language | Proposed; website live, API not wired |

@@ -1,6 +1,6 @@
 # 96 API — Personal Core
 
-**Try it:** [TRY-IT.md](TRY-IT.md) — live health and capabilities, the single-person (Personal, FREE) SDK, and one example for each of the 19 products. The protection core stays private; this folder is the public contract only.
+**Try it:** [TRY-IT.md](TRY-IT.md) — live health and capabilities, the single-person (Personal, FREE) SDK, and one example for each of the 18 products. The protection core stays private; this folder is the public contract only.
 
 One 96 login and one protection system for every 96 product. The 96 API
 lets a product ask for fresh device confirmation before an important
@@ -15,18 +15,18 @@ recovery, or revoking a device.
 
 - `POSSIBILITIES.md` — where the 96 API can be used, by product and by
   kind of action, with honest status for each use.
-- `PRODUCT-MAP.md` — the 19-project map: Security, Education and
+- `PRODUCT-MAP.md` — the 18-project map: Security, Education and
   Expansion, and what the API does in each one.
 - `openapi.yaml` — machine-readable description of the current public
   endpoints.
 - `personal-core.mjs` — Personal-tier SDK: one login, fresh approval,
   sealed-record envelope validation, custodian/recovery contract,
-  self-check, and the 19-product registry.
+  self-check, and the 18-product registry.
 - `client.mjs` — a small public JavaScript client. It stores nothing,
   sends no customer content, and fails closed on any refusal.
-- `TRY-IT.md` — live links, quick start, honest limits, all 19 products.
+- `TRY-IT.md` — live links, quick start, honest limits, all 18 products.
 - `examples/` — short integration examples, including
-  `examples/products/` with one example per product (19).
+  `examples/products/` with one example per product (18).
 - `test_api96_public.mjs`, `test_personal_core.mjs` — tests, mock server only.
 
 ## Honest status (2026-12-26)
@@ -34,7 +34,7 @@ recovery, or revoking a device.
 | Surface | Status |
 |---|---|
 | Shared app approval (`POST /api/approval/app-approve`) | Deployed on `msr4096.com`; health and fail-closed checks passed 2026-12-24. Device-bound phone test still required before any production claim. |
-| Health / capabilities / catalog / self-check (`/api96/health`, `/api96/capabilities`, `/api96/products`, `/api96/products/{id}`, `/api96/products/{id}/actions`, `/api96/self-check`) | Live surface; 19 products, 73 fresh-approval actions; `productionReady: false`. |
+| Health / capabilities / catalog / self-check (`/api96/health`, `/api96/capabilities`, `/api96/products`, `/api96/products/{id}`, `/api96/products/{id}/actions`, `/api96/self-check`) | Live surface; 18 products, 63 fresh-approval actions; `productionReady: false`. |
 | Fresh-approval check/verify, sealed validate (`/api96/fresh-approval/check`, `/api96/fresh-approval/verify`, `/api96/sealed/validate`) | Live; check never approves, sealed validation stores nothing and cannot decrypt. |
 | Custodian (`/api96/custodian/status`, enroll/recovery endpoints) | Sealed-record persistence deployed; sealed notices queued in code, delivery channel not wired, fail-closed; `productionReady: false`. |
 | Device register/challenge, ignition, work assign/status (5 routes) | **Not live (404, checked 2026-12-26); removed from OpenAPI and client.** Return only after a secure implementation passes tests. |

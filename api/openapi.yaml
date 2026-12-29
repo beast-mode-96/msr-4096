@@ -11,7 +11,7 @@ info:
     msr4096.com with fail-closed checks passed; the device-bound
     phone test and independent review are still required before any
     production claim. Live /api96/* surface: health, capabilities,
-    19-product catalog, per-product capabilities/actions (73 actions),
+    18-product catalog, per-product capabilities/actions (63 actions),
     fresh-approval contract check + verify, sealed-envelope
     validation (stores nothing, cannot decrypt), custodian
     status/enroll/recovery persistence (sealed records only, notice
@@ -110,11 +110,11 @@ paths:
                 $ref: '#/components/schemas/Capabilities'
   /api96/products:
     get:
-      summary: 19-product catalog with per-product actions (live)
+      summary: 18-product catalog with per-product actions (live)
       operationId: api96Products
       responses:
         '200':
-          description: Catalog; count is 19, productionReady false
+          description: Catalog; count is 18, productionReady false
           content:
             application/json:
               schema:
@@ -916,7 +916,7 @@ components:
         ok: { type: boolean }
         api: { type: string, example: '96' }
         version: { type: integer }
-        count: { type: integer, enum: [19] }
+        count: { type: integer, enum: [18] }
         products:
           type: array
           items:
@@ -945,7 +945,7 @@ components:
       type: object
       properties:
         ok: { type: boolean }
-        products: { type: integer, enum: [19] }
+        products: { type: integer, enum: [18] }
         actions: { type: integer }
         endpoints:
           type: array
@@ -970,7 +970,7 @@ components:
       properties:
         record_id: { type: string, description: Opaque base64url reference }
         account_ref: { type: string, description: Opaque base64url reference }
-        product: { type: string, description: One of the 19 product ids }
+        product: { type: string, description: One of the 18 product ids }
         suite_id: { type: string, enum: ['96-NEON-1'] }
         epoch: { type: integer, minimum: 1 }
         size_bucket: { type: integer, enum: [1024, 4096, 16384, 65536, 262144] }

@@ -140,32 +140,32 @@ await test("capabilities state honest status", async () => {
     "live-persistence-notice-not-wired");
 });
 
-const catalog19 = Array.from({ length: 19 }, (_, i) =>
+const catalog18 = Array.from({ length: 18 }, (_, i) =>
   ({ id: "p" + i, actions: ["delete"] }));
 
-await test("catalog requires exactly 19 products", async () => {
+await test("catalog requires exactly 18 products", async () => {
   const good = createApi96Client({ fetchImpl: mockFetch(() => ({
-    status: 200, json: { ok: true, count: 19, products: catalog19,
+    status: 200, json: { ok: true, count: 18, products: catalog18,
       productionReady: false } })).fetchImpl });
-  assert.equal((await good.products96()).count, 19);
+  assert.equal((await good.products96()).count, 18);
   const short = createApi96Client({ fetchImpl: mockFetch(() => ({
-    status: 200, json: { ok: true, count: 18,
-      products: catalog19.slice(0, 18) } })).fetchImpl });
+    status: 200, json: { ok: true, count: 17,
+      products: catalog18.slice(0, 17) } })).fetchImpl });
   await assert.rejects(short.products96(), (e) => e.code === "bad_catalog");
 });
 
 await test("product and actions echoes are exact", async () => {
   const { fetchImpl } = mockFetch((url) => url.endsWith("/actions")
-    ? { status: 200, json: { ok: true, product: "dropoo", count: 1,
-        actions: ["payout"] } }
+    ? { status: 200, json: { ok: true, product: "ott-96", count: 1,
+        actions: ["publish"] } }
     : { status: 200, json: { ok: true,
-        product: { id: "dropoo", actions: ["payout"] } } });
+        product: { id: "ott-96", actions: ["publish"] } } });
   const api = createApi96Client({ fetchImpl });
-  assert.equal((await api.product96("dropoo")).id, "dropoo");
-  assert.deepEqual((await api.productActions96("dropoo")).actions, ["payout"]);
+  assert.equal((await api.product96("ott-96")).id, "ott-96");
+  assert.deepEqual((await api.productActions96("ott-96")).actions, ["publish"]);
   const wrong = createApi96Client({ fetchImpl: mockFetch(() => ({
-    status: 200, json: { ok: true, product: { id: "ott-96" } } })).fetchImpl });
-  await assert.rejects(wrong.product96("dropoo"),
+    status: 200, json: { ok: true, product: { id: "radio96" } } })).fetchImpl });
+  await assert.rejects(wrong.product96("ott-96"),
     (e) => e.code === "bad_product_echo");
 });
 
@@ -196,7 +196,7 @@ await test("verify, sealed, custodian and self-check fail closed on mismatch", a
     if (url.endsWith("/custodian/status")) return { status: 200,
       json: { ok: true, custodiansRequired: 3, threshold: 2,
         soloRecovery: false, productionReady: false } };
-    return { status: 200, json: { ok: true, products: 19, actions: 73,
+    return { status: 200, json: { ok: true, products: 18, actions: 63,
       endpoints: [], checks: [], productionReady: false } };
   });
   const api = createApi96Client({ fetchImpl });
@@ -234,22 +234,22 @@ await test("integration: dev key auth header, webhook, sync references", async (
   const api = createApi96Client({ fetchImpl });
   const devKey = "mk96_live_0123456789abcdef.test-secret";
   assert.equal((await api.integrationStatus96()).ok, true);
-  assert.equal((await api.verifyDevKey({ devKey, product: "dropoo",
+  assert.equal((await api.verifyDevKey({ devKey, product: "ott-96",
     scope: "sync:write" })).scope, "sync:write");
   assert.equal(headers.at(-1).Authorization, "Bearer " + devKey);
-  assert.equal((await api.registerWebhook({ devKey, product: "dropoo",
+  assert.equal((await api.registerWebhook({ devKey, product: "ott-96",
     url: "https://hooks.example.com/96", events: ["sync.updated"] })).webhookId, "wh_1");
-  assert.equal((await api.emitEvent({ devKey, product: "dropoo",
+  assert.equal((await api.emitEvent({ devKey, product: "ott-96",
     type: "sync.updated", subjectHash: "a".repeat(64) })).eventId, "evt_1");
-  assert.equal((await api.syncPut({ devKey, product: "dropoo",
+  assert.equal((await api.syncPut({ devKey, product: "ott-96",
     recordRefHash: "a".repeat(64), version: 1, blobHash: "b".repeat(64),
     deviceIdHash: "c".repeat(64),
     updatedAt: "2026-12-26T12:00:00Z" })).contentStored, false);
-  await assert.rejects(api.syncPut({ devKey, product: "dropoo",
+  await assert.rejects(api.syncPut({ devKey, product: "ott-96",
     recordRefHash: "not-a-hash", version: 1, blobHash: "b".repeat(64),
     deviceIdHash: "c".repeat(64), updatedAt: "2026-12-26T12:00:00Z" }),
     (e) => e.code === "bad_sync_input");
-  await assert.rejects(api.registerWebhook({ devKey, product: "dropoo",
+  await assert.rejects(api.registerWebhook({ devKey, product: "ott-96",
     url: "http://hooks.example.com/96", events: ["sync.updated"] }),
     (e) => e.code === "bad_webhook_input");
 });

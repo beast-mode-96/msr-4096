@@ -15,7 +15,7 @@ data yet.
 
 - Health: https://msr4096.com/api96/health
 - Capabilities: https://msr4096.com/api96/capabilities
-- Products (19): https://msr4096.com/api96/products
+- Products (18): https://msr4096.com/api96/products
 - Self-check: https://msr4096.com/api96/self-check
 - Custodian status: https://msr4096.com/api96/custodian/status
 - Approval health: https://msr4096.com/api/approval/health
@@ -31,10 +31,10 @@ curl -s https://msr4096.com/api96/self-check
 
 Expected today: `ok:true`, live = one-login approval, fresh
 fingerprint approval, app approval, sealed envelope validation,
-19-product catalog, per-product capabilities/actions, fresh-approval
+18-product catalog, per-product capabilities/actions, fresh-approval
 contract check + verify, self-check, custodian recovery persistence
-(sealed records); designed = custodian notice delivery channel, sealed sync
-references; proposed = signed webhooks, developer keys, commerce
+(sealed records); live also = developer keys, signed webhooks, sealed sync
+references; designed = custodian notice delivery channel; proposed = commerce
 step-up; `productionReady:false`.
 
 ## 2. Run the client (Node 18+)
@@ -64,7 +64,7 @@ const ok = await core.freshApproval({
   action: "delete", target: "item-reference-1", gateToken });
 ```
 
-## 3. All 19 products
+## 3. All 18 products
 
 | Product | Ecosystem | Product id | Example action | Frontend | Example |
 |---|---|---|---|---|---|
@@ -82,7 +82,6 @@ const ok = await core.freshApproval({
 | Simple 96 | security | `simple-96` | delete-account | [live](https://beast-mode-96.github.io/simple-96-website/) | [example](examples/products/simple-96.mjs) |
 | Meeting Notes 96 | security | `meeting-notes-96` | share | [live](https://sultanramzanrana.github.io/meeting-notes-96-website/) | [example](examples/products/meeting-notes-96.mjs) |
 | Floating Meter96 | expansion | `floating-meter96` | sync-on | planned | [example](examples/products/floating-meter96.mjs) |
-| Dropoo | expansion | `dropoo` | payout | [live](https://sultanramzanrana.github.io/dropoo-website/) | [example](examples/products/dropoo.mjs) |
 | OTT 96 | expansion | `ott-96` | publish | [live](https://beast-mode-96.github.io/msr-ott-website/) | [example](examples/products/ott-96.mjs) |
 | CrossPost96 | expansion | `crosspost96` | disconnect | [live](https://crosspost96.msr4096.com/) | [example](examples/products/crosspost96.mjs) |
 | Aman Majlis | expansion | `aman-majlis` | moderate | [live](https://mena-social-site.sultanramzanrana.workers.dev/) | [example](examples/products/aman-majlis.mjs) |
@@ -97,7 +96,7 @@ honestly as live, planned or none.
 
 - **Sealed records:** `POST /api96/sealed/validate` validates the exact
   ciphertext-only envelope shape; nothing is stored and the server
-  cannot decrypt. Sealed-record sync itself is designed, not live.
+  cannot decrypt. Sealed-record sync references are live on the server (metadata only); the phone test is still pending.
 - **Custodians & recovery:** status, enroll and recovery
   request/approve/veto/finalize endpoints persist sealed records only:
   exactly 3 custodians, any 2 plus the server, proof hash only,

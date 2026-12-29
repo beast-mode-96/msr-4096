@@ -5,7 +5,7 @@
 // nothing, sends no customer content, and fails closed: refused,
 // expired, offline or mismatched means nothing changes.
 //
-// Honest status (2026-12-26): health, capabilities, 19-product
+// Honest status (2026-12-26): health, capabilities, 18-product
 // catalog, per-product actions, fresh-approval check/verify, sealed
 // validation, custodian status/recovery persistence and self-check
 // are live on msr4096.com and report productionReady:false (custodian
@@ -22,7 +22,7 @@ export const TIER = Object.freeze({
   note: "One person, one 96 login for every product. No per-product signup or password.",
 });
 
-// All 19 products, from the public registry snapshot 2026-12-25 (Radio96 added).
+// All 18 products, from the public registry snapshot (Dropoo removed 2026-12-29: independent, outside the 96 ecosystem).
 // frontend/backend status is honest: planned/none is stated, never guessed.
 export const PRODUCTS = Object.freeze([
   {
@@ -180,17 +180,6 @@ export const PRODUCTS = Object.freeze([
     "exampleAction": "sync-on"
   },
   {
-    "id": "dropoo",
-    "label": "Dropoo",
-    "ecosystem": "expansion",
-    "frontendStatus": "live",
-    "frontend": "https://sultanramzanrana.github.io/dropoo-website/",
-    "backendStatus": "live-origin-unrecorded",
-    "auth": "product-accounts-96-protected",
-    "customerData": "sealed-with-named-exception",
-    "exampleAction": "payout"
-  },
-  {
     "id": "ott-96",
     "label": "OTT 96",
     "ecosystem": "expansion",
@@ -255,7 +244,6 @@ export const PRODUCT_ACTIONS = Object.freeze({
   "simple-96": Object.freeze(["delete-account", "export", "recovery"]),
   "meeting-notes-96": Object.freeze(["share", "export", "delete"]),
   "floating-meter96": Object.freeze(["sync-on", "export", "delete-account"]),
-  "dropoo": Object.freeze(["payment", "payout", "rates", "tax", "vendor-status", "manager-grant", "refund", "cash-drop", "staff-scope", "migration"]),
   "ott-96": Object.freeze(["publish", "delete-account", "export"]),
   "crosspost96": Object.freeze(["disconnect", "delete-account", "export"]),
   "aman-majlis": Object.freeze(["moderate", "delete-account", "export"]),

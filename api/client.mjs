@@ -5,7 +5,7 @@
 // mismatched means nothing changes. Only opaque references and digests
 // ever leave the device through this client.
 //
-// Honest status (2026-12-26): health, capabilities, the 19-product
+// Honest status (2026-12-26): health, capabilities, the 18-product
 // catalog, per-product capabilities/actions, fresh-approval contract
 // check + verify, sealed-envelope validation, custodian status and
 // self-check are the live /api96/* surface on msr4096.com and report
@@ -160,12 +160,12 @@ export function createApi96Client({
       return res;
     },
 
-    // 19-product catalog. Count and ids are checked; a short or
+    // 18-product catalog. Count and ids are checked; a short or
     // malformed catalog is refused, never guessed.
     async products96() {
       const res = await call("GET", "/api96/products");
-      if (res.ok !== true || res.count !== 19 ||
-          !Array.isArray(res.products) || res.products.length !== 19 ||
+      if (res.ok !== true || res.count !== 18 ||
+          !Array.isArray(res.products) || res.products.length !== 18 ||
           res.products.some((p) => !p.id || !Array.isArray(p.actions))) {
         throw new Api96Error("bad_catalog");
       }
@@ -262,7 +262,7 @@ export function createApi96Client({
     // productionReady is reported exactly as the server states it.
     async selfCheck96() {
       const res = await call("GET", "/api96/self-check");
-      if (res.ok !== true || res.products !== 19 ||
+      if (res.ok !== true || res.products !== 18 ||
           !Array.isArray(res.endpoints) || !Array.isArray(res.checks) ||
           typeof res.productionReady !== "boolean") {
         throw new Api96Error("bad_self_check");
