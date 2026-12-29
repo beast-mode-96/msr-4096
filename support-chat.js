@@ -1,4 +1,4 @@
-(function () {
+function initSupportChat() {
   if (window.__msrSupportChat) return;
   window.__msrSupportChat = true;
   var email = "ceo@msr4096.com";
@@ -100,4 +100,5 @@
     input.value = "";
     add(answerFor(text), "bot");
   });
-})();
+}
+setTimeout(initSupportChat,3000);
