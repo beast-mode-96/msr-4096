@@ -3,7 +3,7 @@
 // screenshot is enough to diagnose it. Sign-in has its own separate script.
 (function () {
   'use strict';
-  var API = 'https://msr-4096.sultanramzanrana.workers.dev';
+  var API = '';
   function $(id) { return document.getElementById(id); }
   function val(id) { var e = $(id); return e ? String(e.value || '').trim() : ''; }
   function statusEl() {
@@ -33,7 +33,7 @@
   }
   async function api(path, body) {
     var r;
-    try { r = await fetch(API + path, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
+    try { r = await fetch(API + path, { method: 'POST', credentials: 'same-origin', redirect:'error', cache:'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
     catch (e) { throw new Error('network error reaching ' + path + ' (' + errText(e) + ')'); }
     var d = null, txt = '';
     try { txt = await r.text(); d = txt ? JSON.parse(txt) : null; } catch (e) {}
@@ -41,8 +41,7 @@
     if (!d) throw new Error('server returned empty/non-JSON response from ' + path);
     return d;
   }
-  var memoryToken = ''; // memory-only; the durable session is the server-set HttpOnly cookie
-  function saveSession(d) { try { memoryToken = d.session_token || d.sessionToken || ''; ['msr4096_session','msr_token','msr4096_token','msr4096_profile'].forEach(function (k) { sessionStorage.removeItem(k); localStorage.removeItem(k); }); var u = d.username || val('username'); if (u) localStorage.setItem('msr4096_username', u); localStorage.removeItem('msr4096_user'); } catch (e) {} }
+  function saveSession(d) { try { ['msr4096_session','msr_token','msr4096_token','msr4096_profile','msr4096_user','msr4096_username'].forEach(function(k){sessionStorage.removeItem(k);localStorage.removeItem(k)}); } catch(e){} }
   function credJSON(c) {
     var r = c.response, o = { id: c.id, rawId: b64u(c.rawId), type: c.type, authenticatorAttachment: c.authenticatorAttachment || null, response: { clientDataJSON: b64u(r.clientDataJSON) } };
     if (r.attestationObject) o.response.attestationObject = b64u(r.attestationObject);
@@ -109,7 +108,7 @@
     if (!u) { usernameState = 'unknown'; el.textContent = ''; return; }
     if (!/^[a-z0-9_.-]{3,30}$/.test(u)) { usernameState = 'unknown'; el.textContent = 'Invalid username: use 3-30 letters, numbers, _ . -'; return; }
     try {
-      var r = await fetch(API + '/check-username?username=' + encodeURIComponent(u));
+      var r = await fetch(API + '/auth/check-username?username=' + encodeURIComponent(u));
       var d = await r.json();
       if (val('username').toLowerCase() !== u) return;
       var avail = (d.available === true) || (d.taken === false) || (d.exists === false);
@@ -153,7 +152,7 @@
     var stage = 'login-options';
     try {
       show('Requesting verification options for ' + labels[kind] + '...', stage);
-      var opt = await api('/auth/login/options', { username: f.username, method: kind, kind: kind });
+      var opt = await api('/auth/login/options', { username: f.username, method: kind, kind: kind, enrollmentCheck:true });
       var pk = normalizeGet(opt);
       stage = 'credentials.get';
       show('Options OK (rpId=' + pk.rpId + '). Now approve with ' + (kind === 'nfc' ? 'your NFC card' : 'your fingerprint') + '...', stage);
@@ -161,7 +160,7 @@
       if (!cred) throw new Error('No credential was returned (empty response)');
       stage = 'login-verify';
       var d = await api('/auth/login/verify', { challengeId: opt.challengeId, pendingId: opt.pendingId, username: f.username, method: kind, kind: kind, credential: credJSON(cred) });
-      saveSession(d);
+      if(d.deviceVerified!==true)throw Error('Device verification unavailable');saveSession(d);
       return '';
     } catch (e) { throw new Error(labels[kind] + ' failed at ' + stage + ': ' + errText(e)); }
   }

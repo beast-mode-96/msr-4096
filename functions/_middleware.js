@@ -42,12 +42,14 @@ export async function onRequest(context) {
     return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
   }
   const isAdmin = path === "/admin" || path === "/admin.html" || path.startsWith("/admin/");
+  const privatePage=isAdmin||/^\/(signin|signup|dashboard)(\.html)?\/?$/.test(path);
   const finish = (res) => {
-    if (!isAdmin) return res;
+    if (!privatePage) return res;
     const headers = new Headers(res.headers);
     headers.set("X-Robots-Tag", "noindex, nofollow, noarchive, nosnippet");
     headers.set("Cache-Control", "private, no-store");
     headers.set("Referrer-Policy", "no-referrer");
+    if(!isAdmin)headers.set("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'");
     return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
   };
   try {

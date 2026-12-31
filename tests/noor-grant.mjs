@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { webcrypto } from 'node:crypto';
 if(!globalThis.crypto) globalThis.crypto=webcrypto;
+import {transactionStorage} from './transaction-storage.mjs';
 import worker, {RateLimiter} from '../worker/src/index.js';
 const enc=new TextEncoder(), b64=b=>Buffer.from(b).toString('base64url');
 const kv=new Map(), objects=new Map();
 const env={MSR96_KV:{get:async k=>kv.get(k)||null,put:async(k,v)=>{kv.set(k,v)},delete:async k=>kv.delete(k)},RATE_LIMITER:{idFromName:k=>k,get:k=>{
-  if(!objects.has(k)){const data=new Map();objects.set(k,new RateLimiter({storage:{get:async key=>data.get(key),put:async(key,v)=>{data.set(key,v)},delete:async key=>data.delete(key)}}))}
+  if(!objects.has(k)){const data=new Map();objects.set(k,new RateLimiter({storage:transactionStorage(data)}))}
   return {fetch:(url,opts)=>objects.get(k).fetch(new Request(url,opts))}
 }}};
 const key=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
@@ -31,7 +32,7 @@ async function assertion(o,{flags=5,clientOrigin=origin,bad=false}={}){
 }
 let n=0;function check(c,name){assert.ok(c,name);n++;console.log('PASS',name)}
 check((await call('/auth/noor/options',{from:'https://evil.example',body:{username}})).status===403,'wrong browser origin denied');
-check((await call('/auth/noor/options',{body:{username},config:{MSR96_KV:env.MSR96_KV}})).status===401,'challenge store fails closed');
+check((await call('/auth/noor/options',{body:{username},config:{MSR96_KV:env.MSR96_KV}})).status===503,'challenge store fails closed');
 let o=await options();check(o.ok&&o.publicKey.userVerification==='required','first-party device verification required');
 let a=await assertion(o), r=await call('/auth/noor/verify',{body:a});
 check(r.status===200&&/^noor_[A-Za-z0-9_-]{43}$/.test(r.data.token)&&!r.data.session_token,'valid signature yields scoped grant only');
