@@ -24,3 +24,4 @@ jobs:
       - run: node tests/site-structure.mjs
       - run: node api/test_api96_public.mjs
       - run: node api/test_personal_core.mjs
+      - run: node tests/noor-grant.mjs

@@ -32,7 +32,70 @@ async function makeSession(env,user,req,cred,events){const token=b64u(rnd(32)),h
 function pubUser(u,token){return{ok:true,session_token:token,expires_in:3600,profile:{username:u.username,email:u.email,name:u.name},username:u.username,email:u.email,name:u.name,phone:u.phone||'',tier:u.tier||'free',devices_registered:(u.credentials||[]).length,created_at:u.created||null,credential_methods:(u.credentials||[]).map(c=>c.method||'passkey'),passkey_registered:(u.credentials||[]).length>0}}
 const WORDS=['amber','arrow','atlas','breeze','cinder','cobalt','comet','copper','delta','ember','falcon','forest','garnet','harbor','indigo','juniper','karma','lagoon','lunar','marble','nebula','onyx','orbit','pepper','quartz','raven','saffron','tundra','velvet','willow','zephyr','zinc'];
 function recoveryPhrase(){return[...rnd(12)].map(b=>WORDS[b%WORDS.length]).join('-')}
-export class RateLimiter{constructor(state){this.state=state}async fetch(req){const b=await req.json().catch(()=>({}));const key=String(b.key||'x');if(b.reset){await this.state.storage.delete(key);return jsonRes({ok:true,reset:true})}if(b.action==='chPut'){await this.state.storage.put(key,{v:b.value,exp:Date.now()+3e5});return jsonRes({ok:true})}if(b.action==='chTake'){const r=await this.state.storage.get(key);await this.state.storage.delete(key);return jsonRes({value:r&&r.exp>Date.now()?r.v:null})}const now=Date.now();let rec=await this.state.storage.get(key);if(!rec||rec.exp<now)rec={n:0,exp:now+(b.windowMs||3600000)};rec.n++;await this.state.storage.put(key,rec);return Response.json({n:rec.n,limited:rec.n>(b.limit||5),retryAfter:Math.max(0,Math.ceil((rec.exp-now)/1000))})}} async function rlHit(env,key,limit,windowMs){try{const stub=env.RATE_LIMITER.get(env.RATE_LIMITER.idFromName(key));const r=await stub.fetch('https://rl/hit',{method:'POST',body:JSON.stringify({key,limit,windowMs})});return await r.json()}catch(e){return{n:0,limited:false}}} async function chStore(env,prefix,id,value){if(env.RATE_LIMITER){try{const stub=env.RATE_LIMITER.get(env.RATE_LIMITER.idFromName('ch:'+prefix+id));await stub.fetch('https://rl/ch',{method:'POST',body:JSON.stringify({key:'ch',action:'chPut',value})});return}catch(e){}}await put(env,prefix+id,value,300)} async function chTake(env,prefix,id){if(env.RATE_LIMITER){try{const stub=env.RATE_LIMITER.get(env.RATE_LIMITER.idFromName('ch:'+prefix+id));const r=await stub.fetch('https://rl/ch',{method:'POST',body:JSON.stringify({key:'ch',action:'chTake'})});const j=await r.json();if(j.value)return j.value}catch(e){}}const v=await get(env,prefix+id);if(v)await db(env).delete(prefix+id);return v} export default{async fetch(req,env){const url=new URL(req.url);const json=(o,st)=>jsonRes(o,st,req);const reqRp=rpForOrigin(req.headers.get('origin')||'')||LEGACY_RP;try{
+export class RateLimiter{constructor(state){this.state=state}async fetch(req){const b=await req.json().catch(()=>({}));const key=String(b.key||'x');if(b.reset){await this.state.storage.delete(key);return jsonRes({ok:true,reset:true})}if(b.action==='chPut'){await this.state.storage.put(key,{v:b.value,exp:Date.now()+3e5});return jsonRes({ok:true})}if(b.action==='chTake'){const r=await this.state.storage.get(key);await this.state.storage.delete(key);return jsonRes({value:r&&r.exp>Date.now()?r.v:null})}const now=Date.now();let rec=await this.state.storage.get(key);if(!rec||rec.exp<now)rec={n:0,exp:now+(b.windowMs||3600000)};rec.n++;await this.state.storage.put(key,rec);return Response.json({n:rec.n,limited:rec.n>(b.limit||5),retryAfter:Math.max(0,Math.ceil((rec.exp-now)/1000))})}} async function rlHit(env,key,limit,windowMs){try{const stub=env.RATE_LIMITER.get(env.RATE_LIMITER.idFromName(key));const r=await stub.fetch('https://rl/hit',{method:'POST',body:JSON.stringify({key,limit,windowMs})});return await r.json()}catch(e){return{n:0,limited:false}}} async function chStore(env,prefix,id,value){if(env.RATE_LIMITER){try{const stub=env.RATE_LIMITER.get(env.RATE_LIMITER.idFromName('ch:'+prefix+id));await stub.fetch('https://rl/ch',{method:'POST',body:JSON.stringify({key:'ch',action:'chPut',value})});return}catch(e){}}await put(env,prefix+id,value,300)} async function chTake(env,prefix,id){if(env.RATE_LIMITER){try{const stub=env.RATE_LIMITER.get(env.RATE_LIMITER.idFromName('ch:'+prefix+id));const r=await stub.fetch('https://rl/ch',{method:'POST',body:JSON.stringify({key:'ch',action:'chTake'})});const j=await r.json();if(j.value)return j.value}catch(e){}}const v=await get(env,prefix+id);if(v)await db(env).delete(prefix+id);return v} 
+/* Noor product grant: separate credential proof, audience and lifetime.
+   Challenges live only in the existing Durable Object (no KV fallback). */
+const NOOR_ORIGIN='https://msr4096.com', NOOR_RP='msr4096.com', NOOR_TTL=300;
+const noorToken=/^noor_[A-Za-z0-9_-]{43}$/;
+async function noorChallenge(env,id,action,value){
+  if(!env.RATE_LIMITER)throw new Error('challenge store unavailable');
+  const stub=env.RATE_LIMITER.get(env.RATE_LIMITER.idFromName('noor:'+id));
+  const r=await stub.fetch('https://rl/ch',{method:'POST',body:JSON.stringify({key:'noor',action,value})});
+  if(!r.ok)throw new Error('challenge store unavailable');
+  const result=await r.json();
+  if(action==='chPut'&&result.ok!==true)throw new Error('challenge store unavailable');
+  return result.value;
+}
+async function handleNoor(req,env,url,body,json){
+  const action=url.pathname.slice('/auth/noor/'.length);
+  if(action==='check'||action==='logout'){
+    if((action==='check'&&req.method!=='GET')||(action==='logout'&&req.method!=='POST'))return json({ok:false},405);
+    const tok=(req.headers.get('authorization')||'').replace(/^Bearer /,'');
+    if(!noorToken.test(tok))return json({ok:false},401);
+    const k='noor-grant:'+await hashHex(tok),grant=await get(env,k);
+    if(!grant||grant.exp<=Date.now()||grant.aud!=='noor'||grant.ua!==await hashHex(req.headers.get('user-agent')||''))return json({ok:false},401);
+    const user=await get(env,'user:'+grant.username);
+    if(!user||!(user.credentials||[]).some(c=>c.id===grant.cred&&credRp(c)===NOOR_RP))return json({ok:false},401);
+    if(action==='logout'){await db(env).delete(k);return json({ok:true})}
+    return json({ok:true,audience:'noor',username:grant.username,expires_at:grant.exp});
+  }
+  if(req.method!=='POST'||req.headers.get('origin')!==NOOR_ORIGIN)return json({ok:false},403);
+  if(action==='options'){
+    const username=String(body.username||'').trim().toLowerCase();
+    if(!/^[a-z0-9_.-]{1,80}$/.test(username))return json({ok:false,error:'Sign-in unavailable'},401);
+    const user=await get(env,'user:'+username);
+    const creds=(user?.credentials||[]).filter(c=>credRp(c)===NOOR_RP);
+    if(!creds.length)return json({ok:false,error:'Sign-in unavailable'},401);
+    const challenge=b64u(rnd(32)),id=b64u(rnd(24));
+    await noorChallenge(env,id,'chPut',{username,challenge,exp:Date.now()+120000});
+    return json({ok:true,challengeId:id,publicKey:{challenge,rpId:NOOR_RP,allowCredentials:creds.map(c=>({type:'public-key',id:c.id})),timeout:60000,userVerification:'required'}});
+  }
+  if(action!=='verify')return json({ok:false},404);
+  if(!/^[A-Za-z0-9_-]{32}$/.test(body.challengeId||''))return json({ok:false},401);
+  const ch=await noorChallenge(env,body.challengeId,'chTake');
+  if(!ch||ch.exp<=Date.now())return json({ok:false},401);
+  const user=await get(env,'user:'+ch.username);
+  const stored=(user?.credentials||[]).find(c=>c.id===body.credential?.id&&credRp(c)===NOOR_RP);
+  if(!stored)return json({ok:false},401);
+  const r=body.credential?.response||{};
+  const cd=ub64(r.clientDataJSON),ad=ub64(r.authenticatorData),sig=ub64(r.signature);
+  const client=JSON.parse(dec.decode(cd));
+  if(client.crossOrigin===true||client.origin!==NOOR_ORIGIN||await verifyClient(cd,ch.challenge,'webauthn.get')!==NOOR_RP)return json({ok:false},401);
+  const {flags,counter}=await checkAuthData(ad,NOOR_RP);
+  if(flags&24)return json({ok:false,error:'Use a device-bound credential'},401);
+  if(counter&&stored.counter&&counter<=stored.counter)return json({ok:false},401);
+  const key=await importKey(cbor(ub64(stored.cose)));
+  const signed=new Uint8Array(ad.length+32);signed.set(ad);signed.set(await sha(cd),ad.length);
+  if(!await verifySig(key,stored.alg,sig,signed))return json({ok:false},401);
+  // Avoid whole-user-record writes from this product flow; the one-time
+  // challenge prevents reuse of the assertion, even for zero-counter devices.
+  const token='noor_'+b64u(rnd(32)),exp=Date.now()+NOOR_TTL*1000;
+  await put(env,'noor-grant:'+await hashHex(token),{username:ch.username,cred:stored.id,aud:'noor',ua:await hashHex(req.headers.get('user-agent')||''),exp},NOOR_TTL);
+  await audit(env,ch.username,'noor_grant_issued');
+  return json({ok:true,token,expires_at:exp});
+}
+
+export default{async fetch(req,env){const url=new URL(req.url);const json=(o,st)=>jsonRes(o,st,req);const reqRp=rpForOrigin(req.headers.get('origin')||'')||LEGACY_RP;try{
 if(req.method==='OPTIONS')return json({ok:true});
 if(url.pathname==='/health')return json({ok:true,service:'MSR 4096 secure auth'}); if(url.pathname==='/auth/logout'&&req.method==='POST'){const auth=req.headers.get('authorization')||'';const tok=auth.startsWith('Bearer ')?auth.slice(7):'';if(tok){const h=await hashHex(tok);const sess=await get(env,'session:'+h);await db(env).delete('session:'+h);if(sess&&sess.username)await audit(env,sess.username,'logout');}return json({ok:true,signed_out:true});}
 if(url.pathname==='/tiers'||url.pathname==='/pricing')return json({ok:true,tiers:TIERS});
@@ -40,6 +103,7 @@ if(url.pathname==='/check-username'){const u=(url.searchParams.get('username')||
 // API protection: per-IP rate limit on auth paths
 if(url.pathname.startsWith('/auth/')){const ip=req.headers.get('cf-connecting-ip')||'unknown';const ipRl=await rlHit(env,'iprl:'+await hashHex(ip),120,60000);if(ipRl.limited)return json({ok:false,error:'rate limited'},429)}
 if(req.method==='POST'&&Number(req.headers.get('content-length')||0)>65536)return json({ok:false,error:'request too large'},413);const body=req.method==='POST'?await req.json().catch(()=>({})):{};if(body&&body.tier!==undefined&&body.tier!=='free')return json({ok:false,error:'paid tiers are not activated online yet'},403);if(url.pathname==='/auth/recover'&&req.method==='POST'){try{const rid=String(body.username||body.identifier||'').trim().toLowerCase();const stub=env.RATE_LIMITER.get(env.RATE_LIMITER.idFromName('rec:'+rid+':'+(req.headers.get('cf-connecting-ip')||'unknown')));const rr=await stub.fetch('https://rl/hit',{method:'POST',body:JSON.stringify({key:'rec'})});const rj=await rr.json();if(rj.limited)return json({ok:false,error:'too many recovery attempts. Please wait up to 60 minutes from your first attempt in this hour, then try again.'},429);}catch(e){}}
+if(url.pathname.startsWith('/auth/noor/')){try{return await handleNoor(req,env,url,body,json)}catch{return json({ok:false,error:'Noor sign-in unavailable'},401)}}
 if(url.pathname==='/auth/register/options'&&req.method==='POST'){
 let username=String(body.username||'').trim().toLowerCase(),email=String(body.email||'').trim().toLowerCase(),name=String(body.name||'').trim();
 if(!/^[a-z0-9_.-]{3,32}$/.test(username)||!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))return json({ok:false,error:'invalid username or email'},400);
