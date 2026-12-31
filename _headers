@@ -23,3 +23,9 @@
   Cross-Origin-Opener-Policy: unsafe-none
   Cache-Control: no-store
   Referrer-Policy: no-referrer
+
+/noor-connect
+  ! Cross-Origin-Opener-Policy
+  Cross-Origin-Opener-Policy: unsafe-none
+  Cache-Control: no-store
+  Referrer-Policy: no-referrer

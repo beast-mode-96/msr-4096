@@ -53,3 +53,9 @@ check(!!grantKey&&!grantKey.includes(token),'stored token hash only');
 const grant=JSON.parse(kv.get(grantKey));kv.set(grantKey,JSON.stringify({...grant,exp:Date.now()-1}));
 check((await call('/auth/noor/check',{method:'GET',token,from:''})).status===401,'expired grant denied');
 console.log(n+' checks passed');
+
+const {onRequest}=await import('../functions/_middleware.js');
+for(const path of ['/noor-connect','/noor-connect.html']){
+ const resp=await onRequest({request:new Request('https://msr4096.com'+path),next:async()=>new Response('<html>isolated</html>',{headers:{'content-type':'text/html','Cross-Origin-Opener-Policy':'same-origin-allow-popups'}})});
+ check(resp.headers.get('Cross-Origin-Opener-Policy')==='unsafe-none'&&(await resp.text())==='<html>isolated</html>','popup route has isolated response and explicit opener policy: '+path);
+}
