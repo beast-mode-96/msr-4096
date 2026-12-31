@@ -104,3 +104,5 @@ console.log('pages=' + pages + ' redirectStubs=' + stubs + ' realPages=' + (page
 console.log('checks=' + checks + ' failures=' + fail);
 if (fail) { console.error('SITE STRUCTURE: ' + fail + ' FAILURES'); process.exit(1); }
 console.log('SITE STRUCTURE: ALL PASS');
+
+await import("./passkey-gate-harness.mjs");

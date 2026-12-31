@@ -33,7 +33,7 @@ await test("approval success echoes exact binding", async () => {
     json: {
       approved: true, app: "photo-vault-96", action: "delete",
       digest, approver: "customer-name", approval_token: "tok",
-      expires_in: 120,
+      expires_in: 120, deviceBound: true,
     },
   }));
   const api = createApi96Client({ fetchImpl });
@@ -140,6 +140,10 @@ await test("capabilities state honest status", async () => {
     "live-persistence-notice-not-wired");
 });
 
+const b64 = size => Buffer.alloc(size).toString("base64url");
+const envelope = { product:"photo-vault-96", version:1, record_id:"record-id-0123456",
+  account_ref:"account-ref-0123456", suite_id:"96-NEON-1", epoch:1, size_bucket:1024,
+  ciphertext:b64(1052), wrapped_dek_owner:b64(60), wrapped_dek_recovery:null, created_minute:1 };
 const catalog18 = Array.from({ length: 18 }, (_, i) =>
   ({ id: "p" + i, actions: ["delete"] }));
 
@@ -204,14 +208,14 @@ await test("verify, sealed, custodian and self-check fail closed on mismatch", a
     product: "photo-vault-96", action: "delete", digest,
     approver: "customer-name" })).approved, true);
   assert.equal((await api.sealedValidate({ product: "photo-vault-96",
-    envelope: { version: 1 } })).stored, false);
+    envelope })).stored, false);
   assert.equal((await api.custodianStatus96()).threshold, 2);
   assert.equal((await api.selfCheck96()).productionReady, false);
   const stored = createApi96Client({ fetchImpl: mockFetch(() => ({
     status: 200, json: { ok: true, product: "photo-vault-96",
       stored: true, decryptableByServer: false } })).fetchImpl });
   await assert.rejects(stored.sealedValidate({ product: "photo-vault-96",
-    envelope: {} }), (e) => e.code === "sealed_mismatch");
+    envelope }), (e) => e.code === "sealed_mismatch");
 });
 
 await test("integration: dev key auth header, webhook, sync references", async () => {
@@ -254,4 +258,19 @@ await test("integration: dev key auth header, webhook, sync references", async (
     (e) => e.code === "bad_webhook_input");
 });
 
+await test("private JWK keys and incompatible envelopes are refused before network", async () => {
+  let calls = 0;
+  const api = createApi96Client({fetchImpl: async () => { calls++; throw Error("unexpected"); }});
+  await assert.rejects(api.deviceRegister({publicKeyJwk:{kty:"EC",crv:"P-256",x:"a".repeat(43),y:"b".repeat(43),d:"private"}}), e=>e.code==="bad_public_key");
+  for(const row of [{...envelope, note:"plaintext"}, {...envelope, ciphertext:"short"}, {...envelope, product:"other"}]) {
+    await assert.rejects(api.sealedValidate({product:"photo-vault-96",envelope:row}),e=>e.code==="bad_envelope");
+  }
+  assert.equal(calls,0);
+});
+await test("approval requires device-bound true and exact TTL", async () => {
+  for(const changes of [{deviceBound:false},{deviceBound:undefined},{expires_in:0},{expires_in:121}]){
+    const api=createApi96Client({fetchImpl:mockFetch(()=>({status:200,json:{approved:true,app:"photo-vault-96",action:"delete",digest,approver:"customer-name",approval_token:"tok",expires_in:120,deviceBound:true,...changes}})).fetchImpl});
+    await assert.rejects(api.requestAppApproval({username:"customer-name",app:"photo-vault-96",action:"delete",target:"item-1",digest,gateToken:"proof"}), e=>e.code==="approval_mismatch");
+  }
+});
 console.log(`\n${passed}/${passed} pass`);

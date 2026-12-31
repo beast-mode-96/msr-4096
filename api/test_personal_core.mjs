@@ -50,7 +50,7 @@ await test("unknown product and bad username refused", async () => {
 await test("fresh approval binds exact product/action/target", async () => {
   const { fetchImpl, calls } = mockFetch((url, body) => ({ status: 200, json: {
     approved: true, app: body.app, action: body.action, digest: body.digest,
-    approver: body.username, approval_token: "tok", expires_in: 120 } }));
+    approver: body.username, approval_token: "tok", expires_in: 120, deviceBound: true } }));
   const core = createPersonalCore({ product: "meeting-notes-96", username: "customer-name", fetchImpl });
   const res = await core.freshApproval({ action: "share", target: "note-ref-1", gateToken: "proof" });
   assert.equal(res.approved, true);
