@@ -96,7 +96,7 @@ if(oneBtn)oneBtn.onclick=async()=>{
   finally{setBusy(false); oneBtn.disabled=false;}
 };
 
-function esc(t){return String(t).replace(/[&<>"]/g,(c)=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
+function esc(t){return String(t).replace(/[&<>"']/g,(c)=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 function render(r){
   if(Array.isArray(r.custodianSlots)){
     const s3=r.custodianSlots.find((c)=>c.slot===3)||{};
