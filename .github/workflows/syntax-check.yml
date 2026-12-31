@@ -25,3 +25,6 @@ jobs:
       - run: node api/test_api96_public.mjs
       - run: node api/test_personal_core.mjs
       - run: node tests/noor-grant.mjs
+
+      - run: node tests/dual-domain-harness.mjs
+      - run: node --test tests/auth-proxy.test.mjs

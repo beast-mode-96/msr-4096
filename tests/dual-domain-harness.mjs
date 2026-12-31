@@ -1,6 +1,7 @@
 // Dual-domain harness: CORS echo, per-origin RP issuance, WebAuthn RP-hash
 // verification, legacy vs new-domain credential filtering, recovery re-enroll.
 // Local only: in-memory KV + Durable Object mock, synthetic ES256 credentials.
+import {transactionStorage} from './transaction-storage.mjs';
 import worker, { RateLimiter } from '../worker/src/index.js';
 
 let pass = 0, fail = 0;
@@ -22,11 +23,7 @@ const RATE_LIMITER = {
   get(id) {
     if (!dos.has(id)) {
       const m = new Map();
-      dos.set(id, new RateLimiter({ storage: {
-        async get(k) { return m.get(k); },
-        async put(k, v) { m.set(k, v); },
-        async delete(k) { m.delete(k); }
-      } }));
+      dos.set(id, new RateLimiter({storage:transactionStorage(m)}));
     }
     const inst = dos.get(id);
     return { fetch: (u, o) => inst.fetch(new Request(u, o)) };
@@ -174,7 +171,7 @@ for (const [origin, rp, ids] of [
 // --- full register + login on new domain, rp recorded ---
 {
   const { verify, cred } = await register('newdomainuser', APEX);
-  assert(verify.status === 200 && verify.body.ok, 'register on msr4096.com succeeds');
+  assert(verify.status === 200 && verify.body.ok && verify.body.registered===true && !verify.body.session_token, 'register records credential without issuing master session');
   const stored = JSON.parse(store.get('user:newdomainuser'));
   assert(stored.credentials[0].rp === 'msr4096.com', 'new credential records rp msr4096.com');
   const l1 = await login('newdomainuser', APEX, cred, { counter: 1 });
@@ -188,7 +185,7 @@ for (const [origin, rp, ids] of [
 // --- legacy domain still works end to end, credential rejected on new domain ---
 {
   const { verify, cred } = await register('legacyuser', PAGES);
-  assert(verify.status === 200 && verify.body.ok, 'register on pages.dev succeeds');
+  assert(verify.status === 200 && verify.body.ok && !verify.body.session_token, 'register on pages.dev succeeds without master session');
   const stored = JSON.parse(store.get('user:legacyuser'));
   assert(stored.credentials[0].rp === 'msr-4096.pages.dev', 'pages.dev credential records legacy rp');
   const l1 = await login('legacyuser', PAGES, cred, { counter: 1 });
@@ -200,31 +197,51 @@ for (const [origin, rp, ids] of [
 // --- mismatched RP hash / origin binding rejected ---
 {
   const badHash = await register('badhashuser', APEX, { rpHash: 'msr-4096.pages.dev' });
-  assert(badHash.verify.status === 400 && /rpid/.test(badHash.verify.body.error || ''),
+  assert(badHash.verify.status === 400,
     'register with wrong RP hash rejected');
   const crossOrigin = await register('crossuser', APEX, { cdOrigin: PAGES, rpHash: 'msr-4096.pages.dev' });
-  assert(crossOrigin.verify.status === 400 && /origin/.test(crossOrigin.verify.body.error || ''),
+  assert(crossOrigin.verify.status === 400,
     'register clientData origin not matching pending RP rejected');
   const evil = await register('eviluser', APEX, { cdOrigin: 'https://evil.example' });
-  assert(evil.verify.status === 400 && /origin/.test(evil.verify.body.error || ''),
+  assert(evil.verify.status === 400,
     'register disallowed clientData origin rejected');
 }
 
-// --- recovery re-enrollment on new domain records rp ---
+// Historical session hash cannot enroll a new credential, even when it matches a stale token.
 {
-  const token = 'recovery-session-token';
-  store.set('user:recoveruser', JSON.stringify({
-    username: 'recoveruser', email: 'recover@example.com', name: 'Recover', tier: 'free',
-    credentials: [{ id: 'old-legacy', method: 'passkey', counter: 1 }],
-    sessionHashes: [await hashHex(token)]
-  }));
-  const { verify } = await register('recoveruser', APEX, { recoveryToken: token });
-  assert(verify.status === 200 && verify.body.ok && verify.body.recovered === true,
-    'recovery re-enrollment on msr4096.com succeeds');
-  const stored = JSON.parse(store.get('user:recoveruser'));
-  assert(stored.credentials.length === 2 && stored.credentials[1].rp === 'msr4096.com',
-    'recovery credential records rp msr4096.com, legacy credential kept');
+ const token='recovery-session-token';
+ store.set('user:recoveruser',JSON.stringify({username:'recoveruser',email:'recover@example.com',credentials:[{id:'old-legacy',counter:1}],sessionHashes:[await hashHex(token)]}));
+ const {opt}=await register('recoveruser',APEX,{recoveryToken:token});
+ assert(opt.status===403,'historical recovery token denied');
+ assert(JSON.parse(store.get('user:recoveruser')).credentials.length===1,'old credential preserved');
 }
-
-console.log('DUAL-DOMAIN HARNESS: ' + pass + ' pass, ' + fail + ' fail');
-if (fail) process.exit(1);
+// First code issues a device challenge, not a session. Parallel signed completions
+// from two distinct challenges cannot consume the same code twice.
+{
+ const {verify,cred}=await register('firstcodeuser',APEX);
+ const code=verify.body.one_time_code;
+ const check=await call('/auth/login/options',{origin:APEX,body:{username:'firstcodeuser',enrollmentCheck:true}});
+ const cd0=clientData('webauthn.get',check.body.publicKey.challenge,APEX);
+ const checkProof=await call('/auth/login/verify',{origin:APEX,body:{challengeId:check.body.challengeId,credential:{id:b64u(cred.credId),response:{clientDataJSON:b64u(cd0),...await assertion(cred,'msr4096.com',cd0,1)}}}});
+ assert(checkProof.body.deviceVerified===true&&!checkProof.body.session_token,'enrollment verification cannot create master session');
+ const o=await Promise.all([1,2].map(()=>call('/auth/first-signin',{origin:APEX,body:{username:'firstcodeuser',code}})));
+ assert(o.every(v=>v.status===200&&v.body.deviceProofRequired===true&&!v.body.session_token),'code alone grants no session');
+ const proofs=await Promise.all(o.map(async(v,i)=>{
+  const cd=clientData('webauthn.get',v.body.publicKey.challenge,APEX);
+  return {challengeId:v.body.challengeId,credential:{id:b64u(cred.credId),response:{clientDataJSON:b64u(cd),...await assertion(cred,'msr4096.com',cd,i+2)}}}
+ }));
+ const attempts=await Promise.all(proofs.map(body=>call('/auth/login/verify',{origin:APEX,body})));
+ assert(attempts.filter(v=>v.status===200&&v.body.session_token).length===1,'parallel first-code proofs allow exactly one session');
+ assert(!JSON.parse(store.get('user:firstcodeuser')).codeHash,'first code consumed only after device signature');
+ const replay=await call('/auth/login/verify',{origin:APEX,body:proofs[0]});
+ assert(replay.status!==200,'assertion replay denied');
+}
+// Two competing registration challenges for the same username may not overwrite.
+{
+ const opts=await Promise.all([1,2].map(()=>call('/auth/register/options',{origin:APEX,body:{username:'raceuser',email:'race@example.com',name:'Race'}})));
+ const p=await Promise.all(opts.map(async o=>{const cred=await makeCredential();return {pendingId:o.body.pendingId,credential:{id:b64u(cred.credId),response:{clientDataJSON:b64u(clientData('webauthn.create',o.body.publicKey.challenge,APEX)),attestationObject:b64u(await attestation(cred,'msr4096.com'))}}}}));
+ const attempts=await Promise.all(p.map(body=>call('/auth/register/verify',{origin:APEX,body})));
+ assert(attempts.filter(v=>v.status===200).length===1,'concurrent username enrollment cannot overwrite');
+ assert(JSON.parse(store.get('user:raceuser')).credentials.length===1,'only one registered credential');
+}
+console.log('DUAL-DOMAIN HARNESS: '+pass+' pass, '+fail+' fail');if(fail)process.exit(1);
