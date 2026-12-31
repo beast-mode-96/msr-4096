@@ -23,7 +23,15 @@
     var cp = $('copyReferral');
     if (cp) cp.onclick = function () {
       function ok() { var s = $('referralStatus'); if (s) s.textContent = 'Referral link copied. Send it to your friends.'; }
-      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(link).then(ok).catch(ok); else ok();
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(link).then(() => {
+          var s = $('referralStatus'); if (s) s.textContent = 'Referral link copied. Send it to your friends.';
+        }).catch(() => {
+          var s = $('referralStatus'); if (s) s.textContent = 'Failed to copy referral link. Please copy manually.';
+        });
+      } else {
+        var s = $('referralStatus'); if (s) s.textContent = 'Clipboard API unavailable. Please copy the referral link manually.';
+      }
     };
     var sh = $('shareReferral');
     if (sh) sh.href = 'https://wa.me/?text=' + encodeURIComponent('Protect your accounts with MSR 4096 - free for personal use. Sign up with my referral link: ' + link);
