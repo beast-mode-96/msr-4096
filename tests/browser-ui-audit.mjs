@@ -61,6 +61,30 @@ try{
   await authPage.locator('#startSignOut').click();await authPage.waitForURL('**/signin.html');
   assert.equal(logoutCalls,1);await authPage.locator('#showRecovery').click();
   assert.equal(await authPage.locator('#recoveryPhrase').count(),0);
+  // Enrolment sends no identity fields and cannot display an account before a second proof.
+  const signupPage=await browser.newPage({viewport:{width:360,height:900}});
+  const id='msr-'+'a'.repeat(32),calls=[];
+  await signupPage.route('**/*',route=>route.request().url().startsWith(base)?route.continue():route.abort());
+  await signupPage.addInitScript(()=>{
+    Object.defineProperty(window,'PublicKeyCredential',{value:function(){},configurable:true});
+    Object.defineProperty(navigator.credentials,'create',{value:async()=>({id:'fixture',type:'public-key',response:{clientDataJSON:new Uint8Array([1]).buffer,attestationObject:new Uint8Array([2]).buffer}}),configurable:true});
+    Object.defineProperty(navigator.credentials,'get',{value:async()=>({id:'fixture',type:'public-key',response:{clientDataJSON:new Uint8Array([1]).buffer,authenticatorData:new Uint8Array([2]).buffer,signature:new Uint8Array([3]).buffer,userHandle:null}}),configurable:true});
+  });
+  await signupPage.route(base+'/auth/**',async route=>{
+    const path=new URL(route.request().url()).pathname;
+    const body=route.request().postDataJSON();calls.push(path);
+    if(path==='/auth/register/options'){assert.deepEqual(body,{});return route.fulfill({json:{ok:true,pendingId:'fixture',publicKey:{challenge:'AQ',user:{id:'AQ',name:id,displayName:id}}}})}
+    if(path==='/auth/register/verify'){assert.equal(body.pendingId,'fixture');return route.fulfill({json:{ok:true,registrationPending:true,account_id:id,challengeId:'second',publicKey:{challenge:'AQ',allowCredentials:[{id:'AQ',type:'public-key'}]}}})}
+    if(path==='/auth/login/verify'){assert.equal(body.challengeId,'second');assert.equal(await signupPage.locator('#finish').isVisible(),false);return route.fulfill({json:{ok:true,username:id}})}
+    return route.fulfill({status:404,body:'{}'});
+  });
+  await signupPage.goto(base+'/signup.html');
+  assert.equal(await signupPage.locator('input').count(),0);
+  await signupPage.locator('#go').click();
+  await signupPage.locator('#finish').waitFor({state:'visible'});
+  assert.equal(await signupPage.locator('#accountId').textContent(),id);
+  assert.deepEqual(calls,['/auth/register/options','/auth/register/verify','/auth/login/verify']);
+  await signupPage.close();
   await authPage.close();
   console.log('Mobile and desktop UI checks passed; mocked fresh device proof, dashboard and logout passed');
 }finally{if(browser)await browser.close();server.kill();}
