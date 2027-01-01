@@ -21,7 +21,6 @@ const db=env=>{if(!env||!env.MSR96_KV)throw new Error('MSR96_KV missing: fail cl
 async function get(env,k){const v=await db(env).get(k);return v?JSON.parse(v):null}
 async function put(env,k,v,ttl){await db(env).put(k,JSON.stringify(v),ttl?{expirationTtl:ttl}:undefined)}
 async function audit(env,u,e){try{const k='audit:'+u,a=(await get(env,k))||[];for(const x of(Array.isArray(e)?e:[e]))a.push({e:x,t:new Date().toISOString()});await put(env,k,a.slice(-100))}catch(_){}}
-async function recHash(phrase,salt){salt=salt||b64u(rnd(16));const k=await crypto.subtle.importKey('raw',enc.encode(phrase),'PBKDF2',false,['deriveBits']);const b=await crypto.subtle.deriveBits({name:'PBKDF2',salt:ub64(salt),iterations:100000,hash:'SHA-256'},k,256);return salt+':'+b64u(new Uint8Array(b))}
 function cbor(buf){let o=0;const u=new Uint8Array(buf);function rd(){const ib=u[o++],mt=ib>>5,ai=ib&31;let n=ai;if(ai===24)n=u[o++];else if(ai===25){n=(u[o]<<8)|u[o+1];o+=2}else if(ai===26){n=((u[o]<<24)|(u[o+1]<<16)|(u[o+2]<<8)|u[o+3])>>>0;o+=4}else if(ai===27){n=Number((BigInt(u[o])<<56n)|(BigInt(u[o+1])<<48n)|(BigInt(u[o+2])<<40n)|(BigInt(u[o+3])<<32n)|(BigInt(u[o+4])<<24n)|(BigInt(u[o+5])<<16n)|(BigInt(u[o+6])<<8n)|BigInt(u[o+7]));o+=8}else if(ai>27)throw new Error('cbor');if(mt===0)return n;if(mt===1)return -1-n;if(mt===2){const v=u.slice(o,o+n);o+=n;return v}if(mt===3){const v=dec.decode(u.slice(o,o+n));o+=n;return v}if(mt===4){const a=[];for(let i=0;i<n;i++)a.push(rd());return a}if(mt===5){const m=new Map();for(let i=0;i<n;i++){const k=rd();m.set(k,rd())}return m}if(mt===7){if(ai===20)return false;if(ai===21)return true;if(ai===22)return null}throw new Error('cbor mt '+mt)}return rd()}
 async function verifyClient(cdBuf,challenge,type){const cd=JSON.parse(dec.decode(cdBuf));if(cd.type!==type||cd.crossOrigin===true)throw new Error('type or cross-origin');if(cd.challenge!==challenge)throw new Error('challenge');const rp=rpForOrigin(cd.origin);if(!rp)throw new Error('origin');return rp}
 async function checkAuthData(ad,rp){if(ad.length<37)throw new Error('authdata');const rpHash=await sha(rp||LEGACY_RP);if(!eq(ad.slice(0,32),rpHash))throw new Error('rpid');const flags=ad[32];if(!(flags&1))throw new Error('user presence required');if(!(flags&4))throw new Error('user verification required');const counter=((ad[33]<<24)|(ad[34]<<16)|(ad[35]<<8)|ad[36])>>>0;return{flags,counter,synced:!!(flags&8)}}
@@ -29,9 +28,15 @@ async function importKey(cose){const kty=cose.get(1),alg=cose.get(3);if(kty===2&
 function derToRaw(sig){let o=0;if(sig[o++]!==0x30)throw new Error('sig');o++;if(sig[o++]!==2)throw new Error('sig');let l=sig[o++];let r=sig.slice(o,o+l);o+=l;if(sig[o++]!==2)throw new Error('sig');l=sig[o++];let s=sig.slice(o,o+l);const pad=x=>{x=x.slice(-32);const a=new Uint8Array(32);a.set(x,32-x.length);return a};const out=new Uint8Array(64);out.set(pad(r),0);out.set(pad(s),32);return out}
 async function verifySig(key,alg,sig,data){if(alg===-7)return crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},key,derToRaw(sig),data);return crypto.subtle.verify('RSASSA-PKCS1-v1_5',key,sig,data)}
 async function makeSession(env,user,req,cred,events){const token=b64u(rnd(32)),h=await hashHex(token);await put(env,'session:'+h,{username:user.username,cred:cred||null,ua:await hashHex(req.headers.get('user-agent')||''),exp:Date.now()+36e5},3600);user.sessionHashes=[...(user.sessionHashes||[]),h].slice(-10);await put(env,'user:'+user.username,user);await audit(env,user.username,[...(events||[]),'session_created']);return token}
-function pubUser(u,token){return{ok:true,session_token:token,expires_in:3600,profile:{username:u.username,email:u.email,name:u.name},username:u.username,email:u.email,name:u.name,phone:u.phone||'',tier:u.tier||'free',devices_registered:(u.credentials||[]).length,created_at:u.created||null,credential_methods:(u.credentials||[]).map(c=>c.method||'passkey'),passkey_registered:(u.credentials||[]).length>0}}
-const WORDS=['amber','arrow','atlas','breeze','cinder','cobalt','comet','copper','delta','ember','falcon','forest','garnet','harbor','indigo','juniper','karma','lagoon','lunar','marble','nebula','onyx','orbit','pepper','quartz','raven','saffron','tundra','velvet','willow','zephyr','zinc'];
-function recoveryPhrase(){return[...rnd(26)].map(b=>WORDS[b%WORDS.length]).join('-')}
+function pubUser(u,token){return{ok:true,session_token:token,expires_in:3600,profile:{username:u.username},username:u.username,tier:u.tier||'free',devices_registered:(u.credentials||[]).length,created_at:u.created||null,credential_methods:(u.credentials||[]).map(c=>c.method||'passkey'),passkey_registered:(u.credentials||[]).length>0}}
+const exact=(o,keys)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).sort().join(',')===keys.slice().sort().join(',');
+const accountId=/^msr-[a-f0-9]{32}$/;
+const legacyId=/^[a-z0-9_.-]{3,80}$/;
+const b64field=(s,max)=>typeof s==='string'&&s.length>0&&s.length<=max&&/^[A-Za-z0-9_-]+$/.test(s);
+const validCredential=(c,kind)=>exact(c,['id','type','response'])&&c.type==='public-key'&&b64field(c.id,2048)&&
+ (kind==='create'?exact(c.response,['clientDataJSON','attestationObject'])&&b64field(c.response.clientDataJSON,4096)&&b64field(c.response.attestationObject,32768):
+ (exact(c.response,['clientDataJSON','authenticatorData','signature'])||exact(c.response,['clientDataJSON','authenticatorData','signature','userHandle']))&&b64field(c.response.clientDataJSON,4096)&&b64field(c.response.authenticatorData,8192)&&b64field(c.response.signature,2048)&&(c.response.userHandle==null||b64field(c.response.userHandle,128)));
+const trustedCredential=c=>c&&c.synced!==true&&c.revoked!==true;
 // Durable Object transactions are authoritative for all challenge/rate claims.
 // No eventually-consistent KV fallback. Unavailable storage is a refusal.
 export class RateLimiter {
@@ -95,7 +100,7 @@ async function handleNoor(req,env,url,body,json){
     const k='noor-grant:'+await hashHex(tok),grant=await get(env,k);
     if(!grant||grant.exp<=Date.now()||grant.aud!=='noor'||grant.ua!==await hashHex(req.headers.get('user-agent')||''))return json({ok:false},401);
     const user=await get(env,'user:'+grant.username);
-    if(!user||!(user.credentials||[]).some(c=>c.id===grant.cred&&credRp(c)===NOOR_RP))return json({ok:false},401);
+    if(!user||!(user.credentials||[]).some(c=>c.id===grant.cred&&trustedCredential(c)&&credRp(c)===NOOR_RP))return json({ok:false},401);
     if(action==='logout'){await db(env).delete(k);return json({ok:true})}
     return json({ok:true,audience:'noor',username:grant.username,expires_at:grant.exp});
   }
@@ -104,7 +109,7 @@ async function handleNoor(req,env,url,body,json){
     const username=String(body.username||'').trim().toLowerCase();
     if(!/^[a-z0-9_.-]{1,80}$/.test(username))return json({ok:false,error:'Sign-in unavailable'},401);
     const user=await get(env,'user:'+username);
-    const creds=(user?.credentials||[]).filter(c=>credRp(c)===NOOR_RP);
+    const creds=(user?.credentials||[]).filter(c=>trustedCredential(c)&&credRp(c)===NOOR_RP);
     if(!creds.length)return json({ok:false,error:'Sign-in unavailable'},401);
     const challenge=b64u(rnd(32)),id=b64u(rnd(24));
     await noorChallenge(env,id,'chPut',{username,challenge,exp:Date.now()+120000});
@@ -115,7 +120,7 @@ async function handleNoor(req,env,url,body,json){
   const ch=await noorChallenge(env,body.challengeId,'chTake');
   if(!ch||ch.exp<=Date.now())return json({ok:false},401);
   const user=await get(env,'user:'+ch.username);
-  const stored=(user?.credentials||[]).find(c=>c.id===body.credential?.id&&credRp(c)===NOOR_RP);
+  const stored=(user?.credentials||[]).find(c=>c.id===body.credential?.id&&trustedCredential(c)&&credRp(c)===NOOR_RP);
   if(!stored)return json({ok:false},401);
   const r=body.credential?.response||{};
   const cd=ub64(r.clientDataJSON),ad=ub64(r.authenticatorData),sig=ub64(r.signature);
@@ -137,13 +142,14 @@ async function handleNoor(req,env,url,body,json){
 
 export default{async fetch(req,env){const url=new URL(req.url);const json=(o,st)=>jsonRes(o,st,req);const reqRp=rpForOrigin(req.headers.get('origin')||'')||LEGACY_RP;try{
 if(req.method==='OPTIONS')return json({ok:true});
-if(url.pathname==='/health')return json({ok:true,service:'MSR 4096 secure auth',authBoundary:2}); if(url.pathname==='/auth/logout'&&req.method==='POST'){const auth=req.headers.get('authorization')||'';const tok=auth.startsWith('Bearer ')?auth.slice(7):'';if(tok){const h=await hashHex(tok);try{await storageCall(env,'session-revoke:'+h,{key:'revoke',action:'revoke',exp:Date.now()+3600000})}catch{return json({ok:false,error:'Logout unavailable'},503)}const sess=await get(env,'session:'+h);await db(env).delete('session:'+h);if(sess&&sess.username)await audit(env,sess.username,'logout');}return json({ok:true,signed_out:true});}
+if(url.pathname==='/health')return json({ok:true,service:'MSR 4096 secure auth',authBoundary:3}); if(url.pathname==='/auth/logout'&&req.method==='POST'){if(!rpForOrigin(req.headers.get('origin')||''))return json({ok:false,error:'Origin refused'},403);const auth=req.headers.get('authorization')||'';const tok=auth.startsWith('Bearer ')?auth.slice(7):'';if(tok){const h=await hashHex(tok);try{await storageCall(env,'session-revoke:'+h,{key:'revoke',action:'revoke',exp:Date.now()+3600000})}catch{return json({ok:false,error:'Logout unavailable'},503)}const sess=await get(env,'session:'+h);await db(env).delete('session:'+h);if(sess&&sess.username)await audit(env,sess.username,'logout');}return json({ok:true,signed_out:true});}
 if(url.pathname==='/tiers'||url.pathname==='/pricing')return json({ok:true,tiers:TIERS});
-if(url.pathname==='/check-username'){const u=(url.searchParams.get('username')||'').toLowerCase();const ex=u?await get(env,'user:'+u):null;const reserved=['admin','msr4096','msr-4096','support','root'].includes(u);return json({ok:true,available:!ex&&!reserved,username:u})}
+if(url.pathname==='/check-username')return json({ok:false,error:'Account identifiers are assigned during enrolment'},410);
 // API protection: per-IP rate limit on auth paths
 if(url.pathname.startsWith('/auth/')){const ip=req.headers.get('cf-connecting-ip')||'unknown';try{const ipRl=await rlHit(env,'iprl:'+await hashHex(ip),120,60000);if(ipRl.limited)return json({ok:false,error:'rate limited'},429)}catch{return json({ok:false,error:'Security store unavailable'},503)}}
 // Recovery is not a password reset. Until the authoritative recovery
 // ceremony is connected, never revoke devices or grant a session on a phrase.
+if(url.pathname==='/auth/first-signin')return json({ok:false,error:'Code-based sign-in is disabled. Use your registered device.'},410);
 if(url.pathname==="/auth/recover"||url.pathname==="/auth/recovery/options")return json({ok:false,error:"Independent recovery approvals required. Use a trusted device or the documented custodian recovery process."},403);
 let body={};
 if(req.method==="POST"){try{body=await requestBody(req)}catch(e){return json({ok:false,error:"Invalid or oversized JSON request"},String(e.message).includes("large")?413:400)}}
@@ -151,70 +157,68 @@ if(body.tier!==undefined&&body.tier!=="free")return json({ok:false,error:"paid t
 if(req.method==="POST"&&!rpForOrigin(req.headers.get("origin")||"")&&!url.pathname.startsWith("/auth/noor/"))return json({ok:false,error:"Origin refused"},403);
 if(url.pathname.startsWith('/auth/noor/')){try{return await handleNoor(req,env,url,body,json)}catch{return json({ok:false,error:'Noor sign-in unavailable'},401)}}
 if(url.pathname==='/auth/register/options'&&req.method==='POST'){
-let username=String(body.username||'').trim().toLowerCase(),email=String(body.email||'').trim().toLowerCase(),name=String(body.name||'').trim();
-if(!/^[a-z0-9_.-]{3,32}$/.test(username)||!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))return json({ok:false,error:'invalid username or email'},400);
-if(body.recovery_token)return json({ok:false,error:'Independent recovery approvals required'},403);
-let existingUser=await get(env,'user:'+username);if(existingUser)return json({ok:false,error:'username already registered, please sign in'},409);
-const challenge=b64u(rnd(32)),pendingId=b64u(rnd(24)),userId=b64u(rnd(16));
-await chStore(env,'pending:',pendingId,{username,email,name,phone:String(body.phone||'').replace(/[^0-9+]/g,''),challenge,userId,rp:reqRp,origin:req.headers.get('origin'),exp:Date.now()+3e5});
-return json({ok:true,pendingId,publicKey:{challenge,rp:{id:reqRp,name:'MSR 4096'},user:{id:userId,name:username,displayName:name||username},pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],timeout:60000,attestation:'none',authenticatorSelection:{authenticatorAttachment:body.method==='nfc'?'cross-platform':'platform',residentKey:'discouraged',requireResidentKey:false,userVerification:'required'},excludeCredentials:[]}})}
+if(body.recovery_token!==undefined)return json({ok:false,error:'Independent recovery approvals required'},403);
+if(!exact(body,[]))return json({ok:false,error:'Registration does not accept personal details or caller-supplied identifiers'},400);
+const username='msr-'+hex(rnd(16)),challenge=b64u(rnd(32)),pendingId=b64u(rnd(24)),userId=b64u(rnd(16));
+await chStore(env,'pending:',pendingId,{username,challenge,userId,rp:reqRp,origin:req.headers.get('origin'),exp:Date.now()+3e5});
+return json({ok:true,pendingId,publicKey:{challenge,rp:{id:reqRp,name:'MSR 4096'},user:{id:userId,name:username,displayName:username},pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],timeout:60000,attestation:'none',authenticatorSelection:{authenticatorAttachment:'platform',residentKey:'discouraged',requireResidentKey:false,userVerification:'required'},excludeCredentials:[]}})}
 if(url.pathname==='/auth/register/verify'&&req.method==='POST'){
-const pend=await chTake(env,'pending:',body.pendingId);if(!pend||pend.exp<Date.now()||pend.recovery||pend.origin!==req.headers.get('origin'))return json({ok:false,error:'registration challenge expired, start again'},400);
-/*pending consumed by chTake*/
-const cred=body.credential||{},resp=cred.response||{};
-const cdBuf=ub64(resp.clientDataJSON),attBuf=ub64(resp.attestationObject);
-const rp=await verifyClient(cdBuf,pend.challenge,'webauthn.create');if(pend.rp!==rp||JSON.parse(dec.decode(cdBuf)).origin!==pend.origin)throw new Error('origin');
-const att=cbor(attBuf);if(att.get('fmt')!=='none')return json({ok:false,error:'attestation format not supported'},400);
-const ad=att.get('authData');const{flags,synced}=await checkAuthData(ad,rp);if(flags&24)return json({ok:false,error:'Device-bound credential required; synced credentials are not accepted for new enrolment'},403);if(!(flags&64))return json({ok:false,error:'no attested credential data'},400);
-let o=37+16;const idLen=(ad[o]<<8)|ad[o+1];o+=2;const credId=ad.slice(o,o+idLen);o+=idLen;
-if(b64u(credId)!==cred.id)return json({ok:false,error:'credential id mismatch'},400);
-const cose=cbor(ad.slice(o));await importKey(cose);if(await get(env,'user:'+pend.username)||!await claimOnce(env,"register:"+await hashHex(pend.username)))return json({ok:false,error:'Account registration already claimed'},409);
-const phrase=recoveryPhrase();
-const code='MSR96-'+hex(rnd(8)).toUpperCase();const user={username:pend.username,email:pend.email,name:pend.name,phone:pend.phone||'',codeHash:await recHash(code),codeExp:Date.now()+864e5,tier:'free',created:Date.now(),recoveryHash:await recHash(phrase),credentials:[{id:cred.id,cose:b64u(ad.slice(o)),alg:cose.get(3),counter:0,method:body.method||'passkey',rp,synced:!!synced,securityTier:synced?'synced-warning':'device-bound'}],sessionHashes:[]};
-await put(env,'email:'+user.email,user.username);if(user.phone)await put(env,'phone:'+user.phone,user.username);
-await put(env,'user:'+user.username,user);await audit(env,user.username,'registered');
-return json({ok:true,registered:true,username:user.username,recovery_phrase:phrase,one_time_code:code,security_tier:'device-bound-credential-pending-proof'})}
+if(!exact(body,['pendingId','credential'])||!validCredential(body.credential,'create'))return json({ok:false,error:'Invalid registration fields'},400);
+const pend=await chTake(env,'pending:',body.pendingId);
+if(!pend||!accountId.test(pend.username)||pend.exp<=Date.now()||pend.origin!==req.headers.get('origin'))return json({ok:false,error:'Registration challenge expired'},400);
+const cred=body.credential,resp=cred.response,cdBuf=ub64(resp.clientDataJSON),attBuf=ub64(resp.attestationObject);
+const rp=await verifyClient(cdBuf,pend.challenge,'webauthn.create');
+if(pend.rp!==rp||JSON.parse(dec.decode(cdBuf)).origin!==pend.origin)throw Error('origin');
+const att=cbor(attBuf);if(!(att instanceof Map)||att.get('fmt')!=='none'||!(att.get('attStmt') instanceof Map)||att.get('attStmt').size!==0)return json({ok:false,error:'Invalid attestation'},400);
+const ad=att.get('authData');if(!(ad instanceof Uint8Array)||ad.length<56)return json({ok:false,error:'Malformed credential'},400);
+const{flags,counter}=await checkAuthData(ad,rp);
+if(flags&24)return json({ok:false,error:'Device-bound credential required; synced credentials are not accepted'},403);
+if(!(flags&64))return json({ok:false,error:'No attested credential data'},400);
+let o=55;const idLen=(ad[53]<<8)|ad[54];if(idLen<1||idLen>1023||o+idLen>=ad.length)return json({ok:false,error:'Credential length invalid'},400);
+const credId=ad.slice(o,o+idLen);o+=idLen;
+if(b64u(credId)!==cred.id)return json({ok:false,error:'Credential ID mismatch'},400);
+const cose=cbor(ad.slice(o));await importKey(cose);
+const pendingUser={username:pend.username,tier:'free',created:Date.now(),credentials:[{id:cred.id,cose:b64u(ad.slice(o)),alg:cose.get(3),counter,method:'passkey',rp,synced:false,securityTier:'device-bound'}],sessionHashes:[]};
+// Registration alone is not authenticated. Keep the prospective account in one-use expiring
+// challenge storage, and require a fresh assertion before committing any account or session.
+const challenge=b64u(rnd(32)),challengeId=b64u(rnd(24));
+await chStore(env,'challenge:',challengeId,{username:pend.username,challenge,rp,origin:pend.origin,pendingUser,exp:Date.now()+120000});
+return json({ok:true,registrationPending:true,account_id:pend.username,challengeId,publicKey:{challenge,rpId:rp,allowCredentials:[{type:'public-key',id:cred.id}],timeout:60000,userVerification:'required'}})}
 if(url.pathname==='/auth/login/options'&&req.method==='POST'){
-let username=String(body.username||body.identifier||'').trim().toLowerCase();let user=await get(env,'user:'+username);if(!user){const idx=await get(env,(username.includes('@')?'email:':'phone:')+username.replace(/[^0-9+@.a-z_-]/g,''));if(idx){username=idx;user=await get(env,'user:'+username)}}
-if(!user){try{const l3=await db(env).list({prefix:'user:'});for(const k3 of l3.keys){if(k3.name.slice(5).toLowerCase()===username){user=await get(env,k3.name);break}}}catch(e){}}if(!user)return json({ok:false,error:'account not found, please register again'},404);
+if(!(exact(body,['username'])||exact(body,['username','enrollmentCheck']))||body.enrollmentCheck!==undefined&&typeof body.enrollmentCheck!=='boolean'||typeof body.username!=='string')return json({ok:false,error:'Use an account identifier only'},400);
+const username=body.username.trim().toLowerCase();
+if(!legacyId.test(username))return json({ok:false,error:'Sign-in unavailable'},401);
+const user=await get(env,'user:'+username);
+const creds=(user?.credentials||[]).filter(c=>trustedCredential(c)&&credRp(c)===reqRp);
+if(!creds.length)return json({ok:false,error:'Sign-in unavailable on this device or site'},401);
 const challenge=b64u(rnd(32)),challengeId=b64u(rnd(24));
-await chStore(env,'challenge:',challengeId,{username,challenge,rp:reqRp,origin:req.headers.get('origin'),enrollmentCheck:body.enrollmentCheck===true,exp:Date.now()+3e5});
-return json({ok:true,challengeId,publicKey:{challenge,rpId:reqRp,allowCredentials:(user.credentials||[]).filter(c=>credRp(c)===reqRp).map(c=>({type:'public-key',id:c.id})),timeout:60000,userVerification:'required'}})}
-if(url.pathname==='/auth/first-signin'&&req.method==='POST'){
-let id=String(body.username||body.identifier||'').trim().toLowerCase();let user=await get(env,'user:'+id);if(!user){const idx=await get(env,(id.includes('@')?'email:':'phone:')+id.replace(/[^0-9+@.a-z_-]/g,''));if(idx)user=await get(env,'user:'+idx)}
-if(!user)return json({ok:false,error:'Sign-in unavailable'},401);
-try{if((await rlHit(env,'first-code-rate:'+await hashHex(user.username),5,3600000)).limited)return json({ok:false,error:'Too many code attempts'},429)}catch{return json({ok:false,error:'Security store unavailable'},503)}
-const rawCode=String(body.code||'');const codeMatch=rawCode.match(/MSR96-[A-Za-z0-9]+/i);const code=codeMatch?('MSR96-'+codeMatch[0].slice(6).toUpperCase()):rawCode.trim();
-if(!user.codeHash||!user.codeExp||user.codeExp<Date.now())return json({ok:false,error:'one-time code expired or already used. Use Return sign in with device + fingerprint.'},401);
-let ok=false;try{ok=(await recHash(code,String(user.codeHash).split(':')[0]))===user.codeHash}catch(_){}
-if(!ok){await audit(env,user.username,'first_signin_code_failed');return json({ok:false,error:'wrong one-time code. Check the code shown at signup and try again.'},401)}
-const firstCreds=(user.credentials||[]).filter(c=>credRp(c)===reqRp&&c.synced!==true);
-if(!firstCreds.length)return json({ok:false,error:"A trusted device-bound credential is required"},403);
-const challenge=b64u(rnd(32)),challengeId=b64u(rnd(24));
-// Code validation is only challenge issuance. It cannot issue a master session.
-await chStore(env,'challenge:',challengeId,{username:user.username,challenge,rp:reqRp,origin:req.headers.get('origin'),firstCodeHash:await hashHex(user.codeHash),exp:Math.min(Date.now()+120000,user.codeExp)});
-return json({ok:true,challengeId,deviceProofRequired:true,publicKey:{challenge,rpId:reqRp,allowCredentials:firstCreds.map(c=>({type:'public-key',id:c.id})),timeout:60000,userVerification:'required'}})}
+await chStore(env,'challenge:',challengeId,{username,challenge,rp:reqRp,origin:req.headers.get('origin'),enrollmentCheck:body.enrollmentCheck===true,exp:Date.now()+120000});
+return json({ok:true,challengeId,publicKey:{challenge,rpId:reqRp,allowCredentials:creds.map(c=>({type:'public-key',id:c.id})),timeout:60000,userVerification:'required'}})}
 if(url.pathname==='/auth/login/verify'&&req.method==='POST'){
-if(body.recoveryPhrase||body.recovery_phrase)return json({ok:false,error:"Independent recovery approvals required"},403);
+if(body.recoveryPhrase!==undefined||body.recovery_phrase!==undefined)return json({ok:false,error:"Independent recovery approvals required"},403);
+if(!exact(body,['challengeId','credential'])||!validCredential(body.credential,'get'))return json({ok:false,error:'Invalid assertion fields'},400);
 const ch=await chTake(env,'challenge:',body.challengeId);
 if(!ch||ch.exp<=Date.now()||ch.origin!==req.headers.get('origin'))return json({ok:false,error:'login challenge expired or replayed, start again'},400);
-const user=await get(env,'user:'+ch.username);if(!user)return json({ok:false,error:'account not found'},404);
+if(ch.firstCodeHash)return json({ok:false,error:'Code-based sign-in disabled'},410);
+const user=ch.pendingUser||await get(env,'user:'+ch.username);if(!user)return json({ok:false,error:'Sign-in unavailable'},401);
 const cred=body.credential||{},resp=cred.response||{};
-const stored=(user.credentials||[]).find(c=>c.id===cred.id);
-if(!stored){await audit(env,user.username,'login_fake_credential_rejected');return json({ok:false,error:'credential not registered for this account'},401)}
+const stored=(user.credentials||[]).find(c=>c.id===cred.id&&trustedCredential(c));
+if(!stored){if(!ch.pendingUser)await audit(env,user.username,'login_fake_credential_rejected');return json({ok:false,error:'credential not registered for this account'},401)}
 const cdBuf=ub64(resp.clientDataJSON),ad=ub64(resp.authenticatorData),sig=ub64(resp.signature);
 const rp=await verifyClient(cdBuf,ch.challenge,'webauthn.get');if(rp!==(ch.rp||LEGACY_RP)||credRp(stored)!==rp)return json({ok:false,error:'credential not registered for this account'},401);
 const{counter,flags}=await checkAuthData(ad,rp);
 if(JSON.parse(dec.decode(cdBuf)).origin!==ch.origin)return json({ok:false,error:'origin mismatch'},401);
-if(ch.firstCodeHash&&(flags&24||stored.synced===true))return json({ok:false,error:'Device-bound credential required'},403);
+if(flags&24||!trustedCredential(stored))return json({ok:false,error:'Device-bound credential required'},403);
 if(counter&&stored.counter&&counter<=stored.counter)return json({ok:false,error:'authenticator counter replay detected'},401);
 const key=await importKey(cbor(ub64(stored.cose)));
 const signed=new Uint8Array(ad.length+32);signed.set(ad,0);signed.set(await sha(cdBuf),ad.length);
-if(!await verifySig(key,stored.alg,sig,signed)){await audit(env,user.username,'login_bad_signature_rejected');return json({ok:false,error:'signature verification failed'},401)}
-if(ch.firstCodeHash){if(!user.codeHash||user.codeExp<=Date.now()||await hashHex(user.codeHash)!==ch.firstCodeHash||!await claimOnce(env,'first-code:'+await hashHex(user.username+'|'+ch.firstCodeHash)))return json({ok:false,error:'First code expired or already used'},401);user.codeHash=null;user.codeExp=null;}
+if(!await verifySig(key,stored.alg,sig,signed)){if(!ch.pendingUser)await audit(env,user.username,'login_bad_signature_rejected');return json({ok:false,error:'signature verification failed'},401)}
+if(ch.pendingUser){
+if(ch.enrollmentCheck||!accountId.test(ch.username)||await get(env,'user:'+ch.username)||!await claimOnce(env,'credential:'+await hashHex(rp+'|'+stored.id))||!await claimOnce(env,'register:'+await hashHex(ch.username)))return json({ok:false,error:'Account or credential already claimed'},409);
+}
 stored.counter=counter;
-if(ch.enrollmentCheck===true){if(flags&24||stored.synced===true)return json({ok:false,error:'Device-bound credential required'},403);await put(env,'user:'+user.username,user);return json({ok:true,deviceVerified:true})}
-const token=await makeSession(env,user,req,cred.id,[ch.firstCodeHash?'first_signin_device_verified':'login']);
+if(ch.enrollmentCheck===true){await put(env,'user:'+user.username,user);return json({ok:true,deviceVerified:true})}
+const token=await makeSession(env,user,req,cred.id,[ch.pendingUser?'registered_device_verified':'login']);
 return json(pubUser(user,token))}
 if(['/auth/me','/auth/refresh','/auth/audit','/auth/devices','/auth/devices/revoke'].includes(url.pathname)){
 if((['/auth/me','/auth/audit','/auth/devices'].includes(url.pathname)&&req.method!=='GET')||(['/auth/refresh','/auth/devices/revoke'].includes(url.pathname)&&req.method!=='POST'))return json({ok:false},405);
@@ -223,7 +227,7 @@ const sess=tok?await get(env,'session:'+await hashHex(tok)):null;
 if(!sess||sess.exp<=Date.now()||!sess.cred)return json({ok:false,error:'session expired, sign in again'},401);
 try{if((await storageCall(env,'session-revoke:'+await hashHex(tok),{key:'revoke',action:'revoked'})).revoked!==false)return json({ok:false,error:'Session revoked'},401)}catch{return json({ok:false,error:'Security store unavailable'},503)}
 if(sess.ua&&sess.ua!==await hashHex(req.headers.get('user-agent')||'')){await audit(env,sess.username,'session_binding_mismatch');return json({ok:false,error:'session binding mismatch'},401)}
-const user=await get(env,'user:'+sess.username);if(!user||!(user.credentials||[]).some(c=>c.id===sess.cred)||!(user.sessionHashes||[]).includes(await hashHex(tok)))return json({ok:false,error:'session or device revoked'},401);
+const user=await get(env,'user:'+sess.username);if(!user||!(user.credentials||[]).some(c=>c.id===sess.cred&&trustedCredential(c))||!(user.sessionHashes||[]).includes(await hashHex(tok)))return json({ok:false,error:'session or device revoked'},401);
 if(url.pathname==='/auth/devices')return json({ok:true,devices:(user.credentials||[]).map(c=>({id:c.id,method:c.method,counter:c.counter}))});
 if(url.pathname==='/auth/devices/revoke')return json({ok:false,error:'Fresh device-bound revocation approval required'},403);
 if(url.pathname==='/auth/audit')return json({ok:true,audit:(await get(env,'audit:'+user.username))||[]});

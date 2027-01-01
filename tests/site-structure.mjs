@@ -67,19 +67,18 @@ for (const c of ['#1d4ed8', '#7c3aed', '#f59e0b']) ok(!index.includes(c), 'homep
 ok(!/\$\d/.test(index), 'homepage must not show pricing amounts');
 ok(index.includes('nothing is charged online'), 'homepage must state offline payment, nothing charged online');
 
-const signup = read('signup.html');
-const signupIds = ['addDevice', 'addNfc', 'addFingerprint'];
-for (const id of signupIds) ok(count(signup, new RegExp('id="' + id + '"', 'g')) === 1, 'signup must have exactly one #' + id + ' button');
-ok(signup.indexOf('id="addDevice"') < signup.indexOf('id="addNfc"') && signup.indexOf('id="addNfc"') < signup.indexOf('id="addFingerprint"'), 'signup 3 buttons must be device, NFC, fingerprint in order');
-
+const signup = read('signup.html'),signupJs=read('js/secure-auth.js');
+ok(count(signup,/id="go"/g)===1,'signup must have one device enrollment action');
+ok(!/id="(?:name|email|phone|referral|username|code)"/.test(signup),'signup must not collect personal data or code');
+ok(signupJs.includes("post('/auth/register/options',{})")&&signupJs.includes("navigator.credentials.create")&&signupJs.includes("navigator.credentials.get")&&signupJs.includes("post('/auth/login/verify'"),'signup must require two distinct device proofs');
 const signin = read('signin.html');
 const signinJs = read('js/signin-page.js');
-for (const id of ['modeFirst', 'modeReturning', 'go', 'confirmDevice']) ok(signin.includes('id="' + id + '"'), 'signin missing #' + id);
-ok(signinJs.includes("goBtn.textContent = 'Sign in with device / fingerprint'"), 'return login must have exactly one main button label');
-ok(signinJs.includes("step2Group.forEach(function (el) { el.style.display = 'none'; })"), 'return login must hide the extra method buttons');
-ok(signinJs.includes('deviceProofRequired!==true') && signinJs.includes('return prove(j)'), 'first sign-in must require a device proof');
-ok(signin.includes('independent custodian recovery and holder notice'), 'recovery must require independent custodian approvals');
-ok(!signinJs.includes("post('/auth/recover'"), 'frontend must not submit a solo recovery phrase');
+ok(count(signin,/id="go"/g)===1&&signin.includes('id="account"'),'single device sign-in with account ID');
+ok(!/id="(?:email|phone|code|modeFirst|modeReturning)"/.test(signin),'no first-login or old PII fields');
+ok(signinJs.includes("post('/auth/login/options'")&&signinJs.includes("navigator.credentials.get")&&signinJs.includes("post('/auth/login/verify'"),'fresh device proof required');
+ok(!signinJs.includes('/auth/first-signin'),'no code sign-in path');
+ok(signin.includes('independent custodian recovery and holder notice'),'recovery must require independent custodian approvals');
+ok(!signinJs.includes("post('/auth/recover'"),'frontend must not submit solo recovery phrase');
 
 const dash = read('dashboard.html');
 ok(count(dash, /id="startSignOut"/g) === 1, 'dashboard must have exactly one Sign out button');
@@ -97,7 +96,7 @@ ok(count(support, /\["(pricing|signup|login|recovery|contact)",/g) === 5, 'suppo
 ok(count(support, /[$€£]\s?\d/g) === 0, 'support answers must not show pricing amounts');
 ok(count(support, /\bhuman\b/gi) === 0, 'support answers contain the banned word');
 ok(support.includes('shown after you sign in'), 'support pricing answer must keep amounts behind sign in');
-ok(support.includes('code and registered device confirmation'), 'support must describe first-login device requirement');
+ok(support.includes('fresh registered device confirmation'), 'support must describe fresh device requirement');
 ok(support.includes('independent custodian approval and holder notice'), 'support recovery answer must require independent approval');
 
 console.log('pages=' + pages + ' redirectStubs=' + stubs + ' realPages=' + (pages - stubs));
