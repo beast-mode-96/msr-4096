@@ -45,9 +45,9 @@ async function mkUser(u, extra = {}) { const user = { username: u, email: u + '@
 await mkUser('alice');
 await call('health', '/health', {}, 0);
 await call('check-username', '/check-username?username=newuser1', {}, 0);
-await call('signup register/options', '/auth/register/options', { method: 'POST', body: { username: 'newuser1', email: 'newuser1@example.com', name: 'New' } }, 0);
+await call('signup register/options', '/auth/register/options', { method: 'POST', body: {} }, 0);
 const lo = await call('login/options', '/auth/login/options', { method: 'POST', body: { username: 'alice' } }, 0);
-await call('login/verify bad credential (audit only)', '/auth/login/verify', { method: 'POST', body: { challengeId: lo.challengeId, credential: { id: 'nope', response: {} } } }, 1);
+await call('login/verify bad credential (audit only)', '/auth/login/verify', { method: 'POST', body: { challengeId: lo.challengeId, credential: { id: 'nope', type:'public-key',response: {clientDataJSON:'AQ',authenticatorData:'AQ',signature:'AQ'} } } }, 1);
 await call('recovery/options', '/auth/recovery/options', { method: 'POST', body: { username: 'alice' } }, 0);
 // authenticated read-only endpoints: 0 writes
 const tok = 'test-token-alice'; const h = await hashHex(tok); const current=JSON.parse(store.get('user:alice'));current.sessionHashes=[h];seed('user:alice',current);

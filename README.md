@@ -23,11 +23,13 @@ website, plugin or enterprise system.
 - **Enterprise / Bank.** Unlimited devices. Two fingerprint approvers,
   audit log, bank and company vault.
 
-Every purchase gets a one-time verification code. It works once only.
+The website authentication flow does not use purchase or activation codes as a sign-in credential.
 
 ## Sign up
 
 https://msr-4096.pages.dev/signup.html
+
+The proposed v3 website authentication uses a randomly assigned account ID, a platform WebAuthn credential with user verification, a fresh signed challenge before activation, and no name/email/phone collection. Backup-eligible or synced credentials are refused. This does not establish hardware attestation or a specific biometric modality. Independent recovery and production validation are release gates. Existing data is not removed by this code change; legacy deletion requires an exact inventory and verified owner-controlled backup.
 
 ## Website
 

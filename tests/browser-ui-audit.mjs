@@ -34,7 +34,7 @@ try{
   // Browser-level first-login/dashboard regression with a synthetic device assertion
   // and mocked same-origin API. Real WebAuthn hardware is covered later.
   const authPage=await browser.newPage({viewport:{width:360,height:900}});
-  let codeCalls=0,verifyCalls=0,meCalls=0,logoutCalls=0;
+  let optionsCalls=0,verifyCalls=0,meCalls=0,logoutCalls=0;
   await authPage.route('**/*',route=>route.request().url().startsWith(base)?route.continue():route.abort());
   await authPage.addInitScript(()=>{
    Object.defineProperty(window,'PublicKeyCredential',{value:function(){},configurable:true});
@@ -43,7 +43,7 @@ try{
   await authPage.route(base+'/auth/**',async route=>{
    const path=new URL(route.request().url()).pathname;
    let data;
-   if(path==='/auth/first-signin'){codeCalls++;data={ok:true,deviceProofRequired:true,challengeId:'fixture',publicKey:{challenge:'AQ',allowCredentials:[{id:'AQ',type:'public-key'}],rpId:'localhost'}}}
+   if(path==='/auth/login/options'){optionsCalls++;assert.deepEqual(route.request().postDataJSON(),{username:'fixture'});data={ok:true,challengeId:'fixture',publicKey:{challenge:'AQ',allowCredentials:[{id:'AQ',type:'public-key'}],rpId:'localhost'}}}
    else if(path==='/auth/login/verify'){verifyCalls++;assert.equal(route.request().postDataJSON().challengeId,'fixture');data={ok:true,username:'fixture'}}
    else if(path==='/auth/me'){meCalls++;data={ok:true,username:'fixture',name:'Synthetic User',devices_registered:1}}
    else if(path==='/auth/logout'){logoutCalls++;data={ok:true,signed_out:true}}
@@ -51,16 +51,40 @@ try{
    return route.fulfill({json:data});
   });
   await authPage.route(base+'/dashboard',route=>route.fulfill({status:302,headers:{location:base+'/dashboard.html'}}));
-  await authPage.goto(base+'/signin.html?mode=first');
-  await authPage.locator('#email').fill('fixture');
-  await authPage.locator('#code').fill('MSR96-TEST1234');
+  await authPage.goto(base+'/signin.html');
+  assert.equal(await authPage.locator('#code, #email, #phone').count(),0);
+  await authPage.locator('#account').fill('fixture');
   await authPage.locator('#go').click();
-  await authPage.waitForURL('**/dashboard.html');await authPage.getByText('Welcome, Synthetic User.').waitFor();
-  assert.equal(codeCalls,1);assert.equal(verifyCalls,1);assert.equal(meCalls,1);
+  await authPage.waitForURL('**/dashboard.html');await authPage.getByText('Welcome.',{exact:true}).waitFor();
+  assert.equal(optionsCalls,1);assert.equal(verifyCalls,1);assert.equal(meCalls,1);
   assert.equal(await authPage.evaluate(()=>['msr4096_session','msr_token','msr4096_token','msr4096_user'].some(k=>localStorage.getItem(k)||sessionStorage.getItem(k))),false);
-  await authPage.locator('#startSignOut').click();await authPage.waitForURL('**/signin.html?mode=return');
+  await authPage.locator('#startSignOut').click();await authPage.waitForURL('**/signin.html');
   assert.equal(logoutCalls,1);await authPage.locator('#showRecovery').click();
   assert.equal(await authPage.locator('#recoveryPhrase').count(),0);
+  // Enrolment sends no identity fields and cannot display an account before a second proof.
+  const signupPage=await browser.newPage({viewport:{width:360,height:900}});
+  const id='msr-'+'a'.repeat(32),calls=[];
+  await signupPage.route('**/*',route=>route.request().url().startsWith(base)?route.continue():route.abort());
+  await signupPage.addInitScript(()=>{
+    Object.defineProperty(window,'PublicKeyCredential',{value:function(){},configurable:true});
+    Object.defineProperty(navigator.credentials,'create',{value:async()=>({id:'fixture',type:'public-key',response:{clientDataJSON:new Uint8Array([1]).buffer,attestationObject:new Uint8Array([2]).buffer}}),configurable:true});
+    Object.defineProperty(navigator.credentials,'get',{value:async()=>({id:'fixture',type:'public-key',response:{clientDataJSON:new Uint8Array([1]).buffer,authenticatorData:new Uint8Array([2]).buffer,signature:new Uint8Array([3]).buffer,userHandle:null}}),configurable:true});
+  });
+  await signupPage.route(base+'/auth/**',async route=>{
+    const path=new URL(route.request().url()).pathname;
+    const body=route.request().postDataJSON();calls.push(path);
+    if(path==='/auth/register/options'){assert.deepEqual(body,{});return route.fulfill({json:{ok:true,pendingId:'fixture',publicKey:{challenge:'AQ',user:{id:'AQ',name:id,displayName:id}}}})}
+    if(path==='/auth/register/verify'){assert.equal(body.pendingId,'fixture');return route.fulfill({json:{ok:true,registrationPending:true,account_id:id,challengeId:'second',publicKey:{challenge:'AQ',allowCredentials:[{id:'AQ',type:'public-key'}]}}})}
+    if(path==='/auth/login/verify'){assert.equal(body.challengeId,'second');assert.equal(await signupPage.locator('#finish').isVisible(),false);return route.fulfill({json:{ok:true,username:id}})}
+    return route.fulfill({status:404,body:'{}'});
+  });
+  await signupPage.goto(base+'/signup.html');
+  assert.equal(await signupPage.locator('input').count(),0);
+  await signupPage.locator('#go').click();
+  await signupPage.locator('#finish').waitFor({state:'visible'});
+  assert.equal(await signupPage.locator('#accountId').textContent(),id);
+  assert.deepEqual(calls,['/auth/register/options','/auth/register/verify','/auth/login/verify']);
+  await signupPage.close();
   await authPage.close();
-  console.log('Mobile and desktop UI checks passed; mocked first-login device proof, dashboard and logout passed');
+  console.log('Mobile and desktop UI checks passed; mocked fresh device proof, dashboard and logout passed');
 }finally{if(browser)await browser.close();server.kill();}

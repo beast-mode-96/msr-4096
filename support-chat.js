@@ -29,10 +29,10 @@ function initSupportChat() {
   document.head.appendChild(style);
   var answers = {
     pricing: "Plans are shown after you sign in, inside the dashboard after free signup.\n\nPersonal\n1 phone, 1 laptop, 1 tablet, 1 desktop.\n\nCompany\nTeam devices.\n\nEnterprise\nOrganisation devices.",
-    signup: "To sign up:\n1. Open Sign up.\n2. Enter your name, email, phone, and username. The page checks live if your username is available or taken.\n3. Add this device.\n4. Add your fingerprint.\n5. Create your account and save your one-time code and recovery phrase somewhere safe. Never share them.",
-    login: "First login requires your one-time code and registered device confirmation. Returning login uses your registered device or fingerprint. A code alone never grants access.",
-    recovery: "Use Return login if you still have a trusted device. If it is lost, independent custodian approval and holder notice must precede recovery. A recovery phrase alone cannot replace devices. Automated replacement is not yet connected. Never share your phrase.",
-    contact: "You can contact MSR 4096 support by email:\n" + email + "\n\nPlease do not email your one-time code, recovery phrase, or fingerprint details.",
+    signup: "Open Sign up and create a device-bound credential. Confirm the device again to activate your randomly assigned account ID. No name, email, phone number or password required.",
+    login: "Every sign-in requires a fresh registered device confirmation. Use your account ID, not a code.",
+    recovery: "Sign in if you still have a trusted device. If it is lost, independent custodian approval and holder notice must precede recovery. A recovery phrase alone cannot replace devices. Automated replacement is not yet connected. Never share your phrase.",
+    contact: "You can contact MSR 4096 support by email:\n" + email + "\n\nPlease do not email recovery secrets, device keys or biometric details.",
     proof: "What is proven: A+ grades for security headers and TLS, 12/12 live self tests at /security-tests, and sign-in requiring your registered device plus fingerprint. What is not claimed: no quantum-proof or AI-proof guarantee; designed to resist AI-only access, post-quantum-ready roadmap, independent audit pending.", demo: "Open the Dashboard to try the live security checks: Personal lock a file or app, Company add a member and verify, and Enterprise verify financial accounts. The checks run in your browser only.",
     hello: "Hello! I can help with pricing, sign up, login, recovery, and contact email. Choose a topic below or type your question."
   };
