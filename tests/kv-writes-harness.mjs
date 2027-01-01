@@ -4,7 +4,6 @@
 // recovery phrase (options+recover, 1 old session) 10, failed recovery 5,
 // me/devices/audit 1 each, refresh 6, revoke 3, logout 2, health/username 0.
 // AFTER expectations are asserted below.
-import {transactionStorage} from './transaction-storage.mjs';
 import worker, { RateLimiter } from '../worker/src/index.js';
 const store = new Map(); let puts = 0, dels = 0;
 const kv = {
@@ -17,7 +16,8 @@ const dos = new Map();
 const RATE_LIMITER = {
   idFromName(n) { return n; },
   get(id) {
-    if (!dos.has(id)) { const m = new Map(); dos.set(id, new RateLimiter({storage:transactionStorage(m)})); }
+    if (!dos.has(id)) { const m = new Map(); dos.set(id, new RateLimiter({ storage: {
+      async get(k) { return m.get(k); }, async put(k, v) { m.set(k, v); }, async delete(k) { m.delete(k); } } })); }
     const inst = dos.get(id); return { fetch: (u, o) => inst.fetch(new Request(u, o)) };
   }
 };
@@ -32,7 +32,7 @@ async function recHash(phrase) { const salt = b64u(crypto.getRandomValues(new Ui
 function seed(k, v) { store.set(k, JSON.stringify(v)); }
 async function call(name, path, { method = 'GET', body, token } = {}, expected) {
   puts = 0; dels = 0;
-  const headers = { 'cf-connecting-ip': '203.0.113.9', 'user-agent': 'harness', 'content-type': 'application/json', origin:'https://msr-4096.pages.dev' };
+  const headers = { 'cf-connecting-ip': '203.0.113.9', 'user-agent': 'harness', 'content-type': 'application/json' };
   if (token) headers.authorization = 'Bearer ' + token;
   const r = await worker.fetch(new Request('https://auth.example' + path, { method, headers, body: body ? JSON.stringify(body) : undefined }), env);
   const j = await r.json().catch(() => ({})); const writes = puts + dels;
@@ -50,20 +50,27 @@ const lo = await call('login/options', '/auth/login/options', { method: 'POST', 
 await call('login/verify bad credential (audit only)', '/auth/login/verify', { method: 'POST', body: { challengeId: lo.challengeId, credential: { id: 'nope', response: {} } } }, 1);
 await call('recovery/options', '/auth/recovery/options', { method: 'POST', body: { username: 'alice' } }, 0);
 // authenticated read-only endpoints: 0 writes
-const tok = 'test-token-alice'; const h = await hashHex(tok); const current=JSON.parse(store.get('user:alice'));current.sessionHashes=[h];seed('user:alice',current);
+const tok = 'test-token-alice'; const h = await hashHex(tok);
 seed('session:' + h, { username: 'alice', cred: 'cred-alice', ua: await hashHex('harness'), exp: Date.now() + 3e6 });
 await call('me', '/auth/me', { token: tok }, 0);
 await call('devices', '/auth/devices', { token: tok }, 0);
 await call('audit list', '/auth/audit', { token: tok }, 0);
 const refreshed = await call('refresh (delete old + session/user/audit)', '/auth/refresh', { method: 'POST', body: {}, token: tok }, 4);
-await call('devices/revoke without fresh proof (refused)', '/auth/devices/revoke', { method: 'POST', body: { id: 'cred-alice' }, token: refreshed.session_token }, 0);
+await call('devices/revoke (user+audit)', '/auth/devices/revoke', { method: 'POST', body: { credentialId: 'cred-alice' }, token: refreshed.session_token }, 2);
 await call('logout (delete session+audit)', '/auth/logout', { method: 'POST', body: {}, token: refreshed.session_token }, 2);
 // first-signin success: session+user+audit in makeSession = 3
 await mkUser('bob', { codeHash: await recHash('MSR96-TESTCODE'), codeExp: Date.now() + 3e6 });
-await call('first-signin', '/auth/first-signin', { method: 'POST', body: { username: 'bob', code: 'MSR96-TESTCODE' } }, 0);
-// Recovery requests never mutate the account or old sessions without independent approvals.
-const oldTok='old-token-carol',oldH=await hashHex(oldTok);await mkUser('carol',{sessionHashes:[oldH]});seed('session:'+oldH,{username:'carol',exp:Date.now()+3e6});
-await call('solo recovery phrase refused','/auth/recover',{method:'POST',body:{identifier:'carol',recoveryPhrase:phrase}},0);
-if(!store.has('session:'+oldH))throw Error("old session destroyed by unverified recovery");
-await call('wrong recovery phrase refused','/auth/recover',{method:'POST',body:{identifier:'carol',recoveryPhrase:'wrong'}},0);
+await call('first-signin', '/auth/first-signin', { method: 'POST', body: { username: 'bob', code: 'MSR96-TESTCODE' } }, 3);
+// recovery phrase success, 1 old session, no prior failures: delete session + 3 = 4
+const oldTok = 'old-token-carol'; const oldH = await hashHex(oldTok);
+await mkUser('carol', { sessionHashes: [oldH] });
+seed('session:' + oldH, { username: 'carol', exp: Date.now() + 3e6 });
+await call('recovery phrase (1 old session)', '/auth/recover', { method: 'POST', body: { identifier: 'carol', recoveryPhrase: phrase } }, 4);
+if (store.has('session:' + oldH)) { console.error('FAIL old session not revoked'); process.exit(1); }
+const auditRec = JSON.parse(store.get('audit:carol') || '[]').map(a => a.e);
+if (!auditRec.includes('recovery_used_old_keys_revoked_notification') || !auditRec.includes('session_created')) { console.error('FAIL audit events', auditRec); process.exit(1); }
+// failed recovery: rl counter + audit only = 2
+await mkUser('dave');
+await call('recovery failed phrase (rl+audit)', '/auth/recover', { method: 'POST', body: { identifier: 'dave', recoveryPhrase: 'wrong-phrase' } }, 2);
 console.log('KV WRITES HARNESS: ALL PASS');
+

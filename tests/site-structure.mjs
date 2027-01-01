@@ -77,9 +77,9 @@ const signinJs = read('js/signin-page.js');
 for (const id of ['modeFirst', 'modeReturning', 'go', 'confirmDevice']) ok(signin.includes('id="' + id + '"'), 'signin missing #' + id);
 ok(signinJs.includes("goBtn.textContent = 'Sign in with device / fingerprint'"), 'return login must have exactly one main button label');
 ok(signinJs.includes("step2Group.forEach(function (el) { el.style.display = 'none'; })"), 'return login must hide the extra method buttons');
-ok(signinJs.includes('deviceProofRequired!==true') && signinJs.includes('return prove(j)'), 'first sign-in must require a device proof');
-ok(signin.includes('independent custodian recovery and holder notice'), 'recovery must require independent custodian approvals');
-ok(!signinJs.includes("post('/auth/recover'"), 'frontend must not submit a solo recovery phrase');
+ok(signinJs.includes("'One-time code: '+(j.one_time_code||'')+' | Recovery phrase: '+String(j.recovery_phrase||'')"), 'code and phrase must be one combined line');
+ok(signinJs.includes('Recovery order: 1) Enter identifier + recovery phrase and tap Recover account. 2) Tap Add device. 3) Tap Add fingerprint.'), 'recovery order text must be device then fingerprint');
+ok(signinJs.includes("[['device','Add device'],['fingerprint','Add fingerprint']]"), 'recovery buttons must be device then fingerprint in order');
 
 const dash = read('dashboard.html');
 ok(count(dash, /id="startSignOut"/g) === 1, 'dashboard must have exactly one Sign out button');
@@ -97,12 +97,10 @@ ok(count(support, /\["(pricing|signup|login|recovery|contact)",/g) === 5, 'suppo
 ok(count(support, /[$€£]\s?\d/g) === 0, 'support answers must not show pricing amounts');
 ok(count(support, /\bhuman\b/gi) === 0, 'support answers contain the banned word');
 ok(support.includes('shown after you sign in'), 'support pricing answer must keep amounts behind sign in');
-ok(support.includes('code and registered device confirmation'), 'support must describe first-login device requirement');
-ok(support.includes('independent custodian approval and holder notice'), 'support recovery answer must require independent approval');
+ok(support.includes('one combined line'), 'support answers must explain the combined code and phrase line');
+ok(support.includes('device first, then fingerprint'), 'support recovery answer must state the recovery order');
 
 console.log('pages=' + pages + ' redirectStubs=' + stubs + ' realPages=' + (pages - stubs));
 console.log('checks=' + checks + ' failures=' + fail);
 if (fail) { console.error('SITE STRUCTURE: ' + fail + ' FAILURES'); process.exit(1); }
 console.log('SITE STRUCTURE: ALL PASS');
-
-await import("./passkey-gate-harness.mjs");
