@@ -28,28 +28,13 @@ async function themeCss(context) {
 export async function onRequest(context) {
   const response = await context.next();
   const path = new URL(context.request.url).pathname;
-  // Isolated first-party credential popup: preserve cross-origin postMessage
-  // opener only on this route; do not inject support or analytics scripts.
-  if (path === "/noor-connect" || path === "/noor-connect.html") {
-    const headers = new Headers(response.headers);
-    headers.set("Cross-Origin-Opener-Policy", "unsafe-none");
-    headers.set("Cache-Control", "private, no-store");
-    headers.set("Referrer-Policy", "no-referrer");
-    headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
-    headers.set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://msr-4096.sultanramzanrana.workers.dev; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
-    headers.set("X-Frame-Options","DENY");
-    headers.set("Permissions-Policy","camera=(), microphone=(), geolocation=(), publickey-credentials-get=(self)");
-    return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
-  }
   const isAdmin = path === "/admin" || path === "/admin.html" || path.startsWith("/admin/");
-  const privatePage=isAdmin||/^\/(signin|signup|dashboard)(\.html)?\/?$/.test(path);
   const finish = (res) => {
-    if (!privatePage) return res;
+    if (!isAdmin) return res;
     const headers = new Headers(res.headers);
     headers.set("X-Robots-Tag", "noindex, nofollow, noarchive, nosnippet");
     headers.set("Cache-Control", "private, no-store");
     headers.set("Referrer-Policy", "no-referrer");
-    if(!isAdmin)headers.set("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'");
     return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
   };
   try {

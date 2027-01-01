@@ -14,18 +14,7 @@
   if (!out || !idEl || usernameEl) return;
   function check() {
     if (!/account not found/i.test(out.textContent || '')) return;
-    var authHelp = document.getElementById('authHelp');
-if (authHelp) {
-  if (!/account not found/i.test(out.textContent || '')) {
-    authHelp.remove();
-    return;
-  }
-  var id = (idEl.value || '').trim();
-  var a = authHelp.querySelector('a');
-  a.href = 'signup.html' + (id && !/@/.test(id) ? '?u=' + encodeURIComponent(id) : '');
-  a.textContent = id && !/@/.test(id) ? 'Create account: ' + id : 'Create free account';
-  return;
-}
+    if (document.getElementById('authHelp')) return;
     var id = (idEl.value || '').trim();
     var box = document.createElement('div');
     box.id = 'authHelp';
