@@ -1,4 +1,3 @@
-import { isServerEnvelope } from "./server-envelope.mjs";
 // 96 API — public JavaScript client.
 //
 // One 96 login for every product. This client stores nothing, sends no
@@ -85,17 +84,13 @@ export function createApi96Client({
   fetchImpl = (...args) => fetch(...args),
 } = {}) {
   const base = String(baseUrl || "").replace(/\/$/, "");
-  try {
-    const parsed = new URL(base);
-    if (parsed.protocol !== "https:" || parsed.username || parsed.password ||
-        parsed.search || parsed.hash || parsed.pathname !== "/") throw new Error("not an HTTPS origin");
-  } catch { throw new Api96Error("bad_base_url"); }
+  if (!/^https:\/\//.test(base)) throw new Api96Error("bad_base_url");
 
   async function call(method, path, body, devKey) {
     let res;
     try {
       res = await fetchImpl(base + path, {
-        method, redirect: "error", cache: "no-store",
+        method,
         headers: { "Content-Type": "application/json",
           ...(devKey ? { Authorization: "Bearer " + devKey } : {}) },
         body: body === undefined ? undefined : JSON.stringify(body),
@@ -150,7 +145,7 @@ export function createApi96Client({
       if (!DIGEST_RE.test(String(digest || "")) || digest !== expected) {
         throw new Api96Error("digest_mismatch");
       }
-      if (typeof gateToken !== "string" || !gateToken || gateToken.length > 4096) {
+      if (typeof gateToken !== "string" || !gateToken) {
         throw new Api96Error("missing_gate_token");
       }
       const res = await call("POST", "/api/approval/app-approve", {
@@ -159,9 +154,7 @@ export function createApi96Client({
       });
       if (res.approved !== true || res.app !== a || res.action !== act ||
           res.digest !== expected || res.approver !== u ||
-          res.deviceBound !== true || !Number.isSafeInteger(res.expires_in) ||
-          res.expires_in < 1 || res.expires_in > 120 ||
-          typeof res.approval_token !== "string" || !res.approval_token || res.approval_token.length > 4096) {
+          typeof res.approval_token !== "string" || !res.approval_token) {
         throw new Api96Error("approval_mismatch");
       }
       return res;
@@ -238,7 +231,7 @@ export function createApi96Client({
     // the server cannot decrypt; both facts must be echoed.
     async sealedValidate({ product, envelope } = {}) {
       const id = cleanId(product, "bad_product");
-      if (!isServerEnvelope(envelope, id)) {
+      if (!envelope || typeof envelope !== "object" || Array.isArray(envelope)) {
         throw new Api96Error("bad_envelope");
       }
       const res = await call("POST", "/api96/sealed/validate",
@@ -398,12 +391,11 @@ export function createApi96Client({
     // Device key registration: validated P-256 public key only, no
     // label or readable data. Returns a single-use challenge.
     async deviceRegister({ publicKeyJwk, idempotencyKey } = {}) {
-      if (!publicKeyJwk || publicKeyJwk.kty !== "EC" || publicKeyJwk.crv !== "P-256" ||
-          !["x","y"].every(k => typeof publicKeyJwk[k] === "string" && /^[A-Za-z0-9_-]{43}$/.test(publicKeyJwk[k])) ||
-          Object.keys(publicKeyJwk).some(k => !["kty","crv","x","y","ext","key_ops","alg","use"].includes(k))) {
+      if (!publicKeyJwk || publicKeyJwk.kty !== "EC" ||
+          publicKeyJwk.crv !== "P-256" || !publicKeyJwk.x || !publicKeyJwk.y) {
         throw new Api96Error("bad_public_key");
       }
-      const body = { public_key_jwk: {kty:"EC",crv:"P-256",x:publicKeyJwk.x,y:publicKeyJwk.y} };
+      const body = { public_key_jwk: publicKeyJwk };
       if (idempotencyKey !== undefined) body.idempotency_key = idempotencyKey;
       const res = await call("POST", "/api96/device/register", body);
       if (res.ok !== true || !/^dev96-[0-9a-f]{32}$/.test(res.device_id || "") ||

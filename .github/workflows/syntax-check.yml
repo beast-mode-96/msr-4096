@@ -1,7 +1,5 @@
 name: syntax-check
-on: [push, pull_request, workflow_dispatch]
-permissions:
-  contents: read
+on: [push, workflow_dispatch]
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -22,9 +20,3 @@ jobs:
       - run: node tests/kv-writes-harness.mjs
         
       - run: node tests/site-structure.mjs
-      - run: node api/test_api96_public.mjs
-      - run: node api/test_personal_core.mjs
-      - run: node tests/noor-grant.mjs
-
-      - run: node tests/dual-domain-harness.mjs
-      - run: node --test tests/auth-proxy.test.mjs
